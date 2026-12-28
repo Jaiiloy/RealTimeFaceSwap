@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facet · Face Swap Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="bar"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><path fill="#a99aff" d="M2 9 18 1 34 9 18 18Z"/><path fill="#7967f5" d="M2 12 16.5 20V35L2 26Z"/><path fill="#5747cc" d="M34 12 19.5 20V35L34 26Z"/></svg><strong>Facet</strong><span class="sub">Face Swap Studio</span><span class="push local">● &nbsp; Local only</span><a href="/obs" target="_blank" rel="noopener">OBS output &nbsp; ↗</a></div></header>
+<main>
+<div class="row title"><h1>Studio</h1><span id="status">Camera off</span><button class="push primary" id="start">▶ &nbsp; Start camera</button><button disabled id="stop">■ &nbsp; Stop</button></div>
+<div role="alert" hidden id="error"></div>
+<div role="status" hidden id="signal"></div>
+<section class="views">
+<article><div class="row"><h2>Original</h2><small class="push" id="inputSize">CAMERA</small></div>
+<div class="screen"><div class="empty"><svg viewBox="0 0 32 32"><rect x="3" y="8" width="18" height="16" rx="4"/><path d="m21 13 8-4v14l-8-4"/></svg>Camera is off</div><video muted playsinline hidden></video></div></article>
+<article><div class="row"><h2>Face swap</h2><small class="push" id="tracking">STANDBY</small><button id="full" title="Fullscreen output" aria-label="Fullscreen output">⛶</button></div>
+<div class="screen"><div class="empty"><svg viewBox="0 0 32 32"><path d="M4 11V5h7m10 0h7v6M4 21v6h7m10 0h7v-6M11 12v3m10-3v3m-10 5q5 5 10 0"/></svg>Output preview</div><canvas hidden></canvas></div></article>
+</section>
+<div class="row metrics"><span>FPS <b id="rate">—</b></span><span>Latency <b id="delay">—</b></span><span>GPU <b id="gpu">—</b></span><span>RAM <b id="ram">—</b></span><button class="push" disabled id="shot">Screenshot</button><button disabled id="record"><i></i> Record</button></div>
+<section class="settings">
+<article><div class="row"><h2>Face library</h2><button class="push quiet" disabled id="clear">Delete all</button></div>
+<label class="consent"><input type="checkbox" id="consent"> I own these faces or have permission to use them.</label>
+<button id="drop"><strong>＋ &nbsp; Add photo</strong> · Drop or paste (Ctrl+V)<small>JPG, PNG or WebP · 10 MB max</small></button>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden><div id="gallery"></div></article>
+<article><div class="row"><h2>Camera & processing</h2></div>
+<label>Camera<select id="device"><option value="">Default camera</option></select></label>
+<div class="row"><label>Resolution<select id="size"><option value="480">480p</option><option selected value="720">720p</option><option value="1080">1080p</option></select></label>
+<label>Frame rate<select id="fps"><option>15</option><option>24</option><option selected>30</option><option>60</option></select></label></div>
+<label>AI processor<select id="processor"><option value="AUTO">Auto · Prefer GPU</option><option>GPU</option><option>CPU</option></select></label>
+<small id="engine">Applies on camera start</small></article>
+<article><div class="row"><h2>Swap controls</h2><button class="push" id="toggle" disabled>Enable swap</button></div>
+<label>Face blend <output>90%</output><input id="blend" type="range" value="90"></label>
+<label>Enhance detail <output>0%</output><input id="sharp" type="range" value="0"></label>
+<label>OBS Browser Source</label><div class="row"><input id="url" readonly aria-label="OBS URL"><button id="copy">Copy URL</button></div>
+<small id="viewer">Waiting for OBS</small></article>
+</section>
+<footer>When tracking is lost or swap is off, your original camera is visible.</footer>
+</main><script type="module" src="app.js"></script></body></html>

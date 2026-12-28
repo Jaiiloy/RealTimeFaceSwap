@@ -1,0 +1,335 @@
+import {renderer} from './mesh.js'
+const $=id=>document.getElementById(id)
+const video=document.querySelector('video'), out=document.querySelector('canvas')
+const ctx=out.getContext('2d',{alpha:false}), frame=document.createElement('canvas')
+const input=frame.getContext('2d',{alpha:false})
+let selected,enabled=false,session,recorder,viewer=false,publishing=false,upload,online=false
+const faces=[]
+const hosted=document.documentElement.hasAttribute('data-hosted')
+let outputWindow
+if(hosted){
+  document.querySelector('.local').textContent='●  On-device AI'
+  for(const id of ['gpu','ram'])$(id).parentElement.hidden=true
+  const link=document.querySelector('a[href="/obs"]')
+  link.href='/obs.html'
+  link.textContent='Output window ↗'
+  link.onclick=event=>{
+    event.preventDefault()
+    outputWindow=window.open('/obs.html','facetOutput','popup,width=960,height=540')
+    if(!outputWindow)message('Allow pop-ups to open the output window.')
+  }
+  const row=$('url').parentElement
+  row.previousElementSibling.textContent='OBS Window Capture'
+  row.remove()
+  $('viewer').textContent='Open the output window above and select Studio Output in OBS Window Capture.'
+}
+function message(s=''){$('error').hidden=!s;$('error').textContent=s}
+function swap(on){
+  enabled=on
+  $('toggle').textContent=on?'Disable swap':'Enable swap'
+  $('toggle').classList.toggle('active',on)
+  $('toggle').disabled=!selected
+}
+$('toggle').onclick=()=>swap(!enabled)
+for(const id of ['sharp','blend'])$(id).oninput=()=>$(id).previousElementSibling.value=$(id).value+'%'
+if(!hosted)$('url').value=location.origin+'/obs'
+if(!hosted)$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('url').value);$('copy').textContent='Copied'
+    setTimeout(()=>$('copy').textContent='Copy URL',1500)}
+  catch{$('url').select();message('Press Ctrl+C to copy the selected URL.')}
+}
+$('full').onclick=()=>out.requestFullscreen().catch(()=>message('Fullscreen unavailable.'))
+$('full').disabled=true
+
+function tracker(){
+  const worker=new Worker('/track.js')
+  let rejectPending
+  return {
+    run(data){
+      return new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>fail('Face tracking timed out.'),15000)
+        function fail(s){clearTimeout(timer);reject(Error(s))}
+        rejectPending=fail
+        worker.onerror=e=>fail(e.message||'Worker failed')
+        worker.onmessage=({data})=>{
+          clearTimeout(timer)
+          if(data.error)fail(data.error)
+          else resolve(data.faces)
+        }
+        worker.postMessage(data,data.image?[data.image]:[])
+      })
+    },
+    close(){worker.terminate();rejectPending?.('Cancelled')}
+  }
+}
+function select(face){
+  selected=face
+  for(const f of faces)f.button.setAttribute('aria-pressed',f===face)
+  swap(true)
+}
+$('clear').onclick=()=>{
+  upload?.close();upload=null
+  for(const face of faces)face.image.close()
+  faces.length=0;selected=null;swap(false)
+  session?.mesh?.close();if(session)session.mesh=null
+  $('gallery').replaceChildren();$('clear').disabled=true;$('consent').checked=false
+  $('drop').disabled=false;message()
+}
+async function add(files){
+  if(upload)return
+  message()
+  if(!$('consent').checked)return message('Confirm permission before adding a face.')
+  if(faces.length>=8)return message('Library full. Delete all to start a new collection.')
+  const file=files[0]
+  if(files.length!==1||!file||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>10485760)
+    return message('Choose one JPG, PNG or WebP file up to 10 MB.')
+  const job=upload=tracker()
+  $('drop').disabled=true;$('clear').disabled=false
+  let image
+  try{
+    const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer())
+    const header=String.fromCharCode(...bytes)
+    if(!({ 'image/jpeg':header.startsWith('\xff\xd8\xff'),'image/png':header.startsWith('\x89PNG\r\n\x1a\n'),
+      'image/webp':header.startsWith('RIFF')&&header.endsWith('WEBP') })[file.type])throw Error('Invalid image header.')
+    const probe=new Image(),url=URL.createObjectURL(file)
+    try{
+      await new Promise((ok,fail)=>{
+        probe.onload=ok;probe.onerror=()=>fail(Error('Unreadable image.'));probe.src=url
+      })
+      if(probe.naturalWidth*probe.naturalHeight>32000000)throw Error('Image exceeds 32 megapixels.')
+      const scale=Math.min(1,1280/Math.max(probe.naturalWidth,probe.naturalHeight))
+      image=await createImageBitmap(probe,{resizeWidth:Math.max(1,Math.round(probe.naturalWidth*scale)),resizeHeight:Math.max(1,Math.round(probe.naturalHeight*scale))})
+    }finally{URL.revokeObjectURL(url)}
+    if(upload!==job)return
+    await job.run({device:'CPU',photo:true})
+    const results=await job.run({photo:true,image:await createImageBitmap(image)})
+    if(results.length!==1)throw Error('Choose a clear, front-facing photo with exactly one visible face.')
+    if(upload!==job||!$('consent').checked)return
+    const button=document.createElement('button'), thumb=document.createElement('canvas')
+    thumb.width=100;thumb.height=100
+    const points=results[0],cx=points[1].x*image.width,cy=points[1].y*image.height
+    const side=Math.max(32,(points[152].y-points[10].y)*image.height*1.35)
+    thumb.getContext('2d').drawImage(image,cx-side/2,cy-side/2,side,side,0,0,100,100)
+    const img=new Image();img.alt=file.name;img.src=thumb.toDataURL()
+    button.append(img);button.title=file.name
+    const face={button,image,points};image=null
+    faces.push(face);button.onclick=()=>select(face);$('gallery').append(button);select(face)
+  }catch(e){if(upload===job)message('Photo rejected. '+e.message)}
+  finally{
+    image?.close();job.close()
+    if(upload===job){upload=null;$('drop').disabled=false;$('clear').disabled=!faces.length}
+  }
+}
+$('drop').onclick=()=>$('consent').checked?$('file').click():message('Confirm permission before adding a face.')
+$('file').onchange=e=>{add([...e.target.files]);e.target.value=''}
+document.ondragover=e=>e.preventDefault()
+document.ondrop=e=>{e.preventDefault();add(e.dataTransfer.files)}
+document.addEventListener('paste',event=>{
+  const files=Array.from(event.clipboardData?.files??[])
+  if(!files.some(file=>file.type.startsWith('image/')))return
+  event.preventDefault()
+  add(files)
+})
+
+async function cameras(){
+  try{
+    const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId)
+    const old=session?.stream?.getVideoTracks()[0]?.getSettings().deviceId||$('device').value||localStorage.getItem('facetCamera')
+    $('device').replaceChildren(new Option('Default camera',''),...list.map((d,i)=>new Option(d.label||'Camera '+(i+1),d.deviceId)))
+    if(list.some(d=>d.deviceId===old))$('device').value=old
+  }catch{message('Camera list unavailable. Check browser permissions.')}
+}
+cameras();navigator.mediaDevices.ondevicechange=cameras
+$('device').onchange=()=>localStorage.setItem('facetCamera',$('device').value)
+const sample=document.createElement('canvas')
+sample.width=24;sample.height=14
+const probe=sample.getContext('2d',{willReadFrequently:true})
+function checkSignal(s,t){
+  if(t-s.checked<500)return
+  s.checked=t
+  probe.drawImage(frame,0,0,24,14)
+  const pixels=probe.getImageData(0,0,24,14).data
+  let brightest=0
+  for(let i=0;i<pixels.length;i+=4)brightest=Math.max(brightest,pixels[i],pixels[i+1],pixels[i+2])
+  s.dark=brightest<36?(s.dark||0)+1:0
+  $('signal').hidden=s.dark<5
+  if(s.dark>=5){
+    $('signal').textContent=s.name+' is sending very dark frames. '+(/droidcam/i.test(s.name)?
+      'Check the phone preview and reconnect DroidCam Client.':'Check the camera privacy shutter or stop and select another camera.')
+  }
+}
+function controls(busy,live=false){
+  for(const id of ['start','device','processor','fps','size'])$(id).disabled=busy
+  $('stop').disabled=!busy
+  for(const id of ['shot','record','full'])$(id).disabled=!live
+  $('status').textContent=live?'Live':busy?'Starting…':'Camera off'
+}
+function publish(blob){
+  if(hosted){
+    if(outputWindow&&!outputWindow.closed)outputWindow.postMessage({frame:blob},location.origin)
+    return Promise.resolve({ok:true})
+  }
+  return fetch('/frame',{method:'POST',headers:{'X-Studio':'publish'},body:blob,keepalive:!blob})
+}
+function stop(reason){
+  const s=session
+  session=null
+  if(recorder?.state==='recording')recorder.stop()
+  s?.worker?.close();s?.mesh?.close()
+  s?.reader?.cancel().catch(()=>{})
+  s?.stream?.getTracks().forEach(t=>t.stop())
+  video.srcObject=null;out.hidden=video.hidden=true
+  $('signal').hidden=true;probe.clearRect(0,0,24,14)
+  out.width=frame.width=1
+  controls(false)
+  $('rate').textContent=$('delay').textContent='—'
+  $('inputSize').textContent='CAMERA';$('tracking').textContent='STANDBY'
+  $('engine').textContent='Applies on camera start'
+  if(s)publish(null).catch(()=>{})
+  if(reason)message(reason)
+}
+$('stop').onclick=()=>stop()
+window.addEventListener('pagehide',()=>stop())
+async function init(s,device){
+  s.worker?.close();s.worker=tracker()
+  await s.worker.run({device})
+  s.device=device
+  $('engine').textContent=device+' inference'+(device==='CPU'&&$('processor').value!=='CPU'?' · GPU unavailable':'')
+}
+$('start').onclick=async()=>{
+  message();controls(true)
+  const s=session={fps:+$('fps').value,prev:-Infinity,count:0,time:performance.now()}
+  const h=+$('size').value,w=h===480?854:h*16/9
+  out.width=frame.width=w;out.height=frame.height=h
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
+      deviceId:$('device').value?{exact:$('device').value}:undefined,
+      width:{ideal:w},height:{ideal:h},frameRate:{ideal:s.fps}}})
+    if(s!==session){stream.getTracks().forEach(t=>t.stop());return}
+    s.stream=stream
+    const track=stream.getVideoTracks()[0]
+    track.onended=()=>{if(s===session)stop('Camera disconnected. Reconnect and start again.')}
+    track.onmute=()=>{if(s===session)stop('Camera feed interrupted. Check the camera and restart.')}
+    video.srcObject=stream;await video.play()
+    if(s!==session)return
+    cameras()
+    s.name=track.label||'Camera'
+    $('inputSize').textContent=s.name+' · '+video.videoWidth+' × '+video.videoHeight
+    try{await init(s,$('processor').value==='CPU'?'CPU':'GPU')}
+    catch(e){if(s!==session||$('processor').value==='CPU')throw e;await init(s,'CPU')}
+    if(s!==session)return
+    video.hidden=false
+    s.time=performance.now()
+    if(window.MediaStreamTrackProcessor){
+      s.reader=new MediaStreamTrackProcessor({track,maxBufferSize:1}).readable.getReader()
+      pump(s)
+    }else video.requestVideoFrameCallback(t=>processFrame(s,t))
+  }catch(e){if(s===session)stop('Could not start. '+e.message+' Check camera access and close other camera apps.')}
+}
+async function pump(s){
+  try{
+    while(session===s){
+      const {done,value}=await s.reader.read()
+      if(done)break
+      try{await processFrame(s,performance.now(),value)}finally{value.close()}
+    }
+    if(session===s)stop('Camera stopped sending frames.')
+  }catch(e){if(session===s)stop(e.message)}
+}
+async function processFrame(s,t,source=video){
+  if(s!==session)return
+  const next=()=>!s.reader&&video.requestVideoFrameCallback(time=>processFrame(s,time))
+  const interval=1000/s.fps
+  if(t<s.prev+interval-3){next();return}
+  s.prev=Math.max(t-interval*.45,Math.min(t,s.prev+interval))
+  const begin=performance.now(),w=out.width,h=out.height
+  try{
+    const scale=Math.max(w/video.videoWidth,h/video.videoHeight)
+    const vw=video.videoWidth*scale,vh=video.videoHeight*scale
+    input.drawImage(source,(w-vw)/2,(h-vh)/2,vw,vh)
+    checkSignal(s,t)
+    let live
+    if(enabled&&selected){
+      const image=await createImageBitmap(frame,{resizeWidth:640,resizeHeight:360})
+      if(s!==session){image.close();return}
+      try{[live]=await s.worker.run({image})}
+      catch(e){
+        if(s!==session||s.device==='CPU')throw e
+        await init(s,'CPU')
+        if(s===session)next()
+        return
+      }
+    }
+    if(s!==session)return
+    ctx.drawImage(frame,0,0)
+    const active=live&&enabled&&selected
+    if(active){
+      s.mesh??=renderer()
+      s.mesh.draw(ctx,selected,live,$('blend').value/100,$('sharp').value/100)
+    }
+    $('tracking').textContent=active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
+    if(out.hidden){out.hidden=false;controls(true,true)}
+    if((hosted?outputWindow&&!outputWindow.closed:viewer)&&!publishing){
+      publishing=true
+      out.toBlob(async blob=>{
+        try{if(blob&&s===session&&!(await publish(blob)).ok)throw Error()}
+        catch{message('OBS output unavailable. Check the local server.')}
+        finally{
+          publishing=false
+          if(!session)publish(null).catch(()=>{})
+        }
+      },'image/jpeg',.9)
+    }
+    const end=performance.now()
+    s.count++;s.total=(s.total||0)+end-begin
+    if(end-s.time>=1000){
+      $('rate').textContent=(1000*s.count/(end-s.time)).toFixed(1)
+      $('delay').textContent=Math.round(s.total/s.count)+' ms'
+      s.count=s.total=0;s.time=end
+    }
+    next()
+  }catch(e){if(s===session)stop('Processing stopped. '+e.message)}
+}
+function save(blob,ext){
+  const link=document.createElement('a')
+  link.download='Facet-'+Date.now()+'.'+ext;link.href=URL.createObjectURL(blob)
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+$('shot').onclick=()=>out.toBlob(blob=>save(blob,'png'))
+$('record').onclick=()=>{
+  if(recorder?.state==='recording'){recorder.stop();return}
+  try{
+    const stream=out.captureStream(session.fps),chunks=[]
+    const r=recorder=new MediaRecorder(stream,{mimeType:'video/webm'})
+    let bytes=0
+    r.ondataavailable=e=>{
+      if(e.data.size)chunks.push(e.data)
+      bytes+=e.data.size
+      if(bytes>=256*1024*1024&&r.state==='recording'){
+        message('Clip reached 256 MB and was saved. Use OBS for long recordings.')
+        r.stop()
+      }
+    }
+    r.onerror=e=>message('Recording failed. '+e.error.message)
+    r.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop())
+      if(chunks.length)save(new Blob(chunks,{type:'video/webm'}),'webm')
+      if(recorder===r){recorder=null;$('record').textContent='● Record'}
+    }
+    r.start(1000);$('record').textContent='■ End recording'
+  }catch(e){message('Cannot record. '+e.message)}
+}
+async function status(){
+  try{
+    const info=await (await fetch('/status',{signal:AbortSignal.timeout(3000)})).json()
+    viewer=info.viewer
+    $('viewer').textContent=viewer?'Output connected':'Waiting for OBS'
+    for(const id of ['ram','gpu'])$(id).textContent=info[id]==null?'—':info[id]+'%'
+    if(!online){online=true;message()}
+  }catch{
+    online=false;viewer=false
+    stop('Local server offline. Run start.bat to reconnect.')
+  }
+  setTimeout(status,1000)
+}
+if(!hosted)status()

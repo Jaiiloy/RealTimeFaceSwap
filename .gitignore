@@ -1,0 +1,12 @@
+.venv/
+dist/
+.vercel/
+.env*
+__pycache__/
+tests/node_modules/
+vendor/vision_*
+.studio-key
+tests/*.jpg
+!tests/synthetic.jpg
+tests/*.png
+tests/*.y4m
