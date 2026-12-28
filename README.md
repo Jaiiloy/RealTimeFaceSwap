@@ -60,6 +60,22 @@ Facet sends video directly to the installed driver. OBS Studio can remain closed
 
 See the official [OBS Browser Source guide](https://obsproject.com/kb/browser-source) and [Virtual Camera guide](https://obsproject.com/kb/virtual-camera-guide).
 
+## Facebook Live
+
+Use one of these two routes. Before going live, check the audience, microphone and video preview. Tell viewers you're using a face effect. If tracking fails, the original camera image can appear on the broadcast.
+
+### Camera only
+
+1. Leave OBS Studio closed. In the Windows version of Facet, select your physical camera or DroidCam, enable the swap and click **Start virtual camera**. If the preview stutters, try 480p at 24 FPS with detail enhancement at 0%.
+2. Open [Facebook Live Producer](https://www.facebook.com/live/producer) and choose **Webcam** if available. Select **OBS Virtual Camera** and your microphone separately.
+3. Confirm the preview matches the right-hand panel in Facet before choosing **Go Live**. Keep Facet open. End the broadcast on Facebook before stopping the virtual camera.
+
+### OBS scenes, gameplay or overlays
+
+1. Leave both virtual camera buttons off. Follow the OBS Studio instructions above to add the Facet Browser Source and microphone to your scene.
+2. Choose **Streaming software** in Facebook Live Producer. In OBS, select Facebook Live under **Settings → Stream** and enter the stream key from Live Producer. Keep the key private. If CPU use is high, try [Intel Quick Sync H.264](https://obsproject.com/kb/hardware-encoding) if available.
+3. Click **Start Streaming** in OBS. Check the scene and audio in Live Producer, then choose **Go Live**. End the broadcast on Facebook and stop streaming in OBS when finished.
+
 ## How it works and what to expect
 
 Google MediaPipe Face Landmarker detects one live face. Facet caches the source image and landmark coordinates in memory. A worker tracks moving features and a WebGL 2 shader maps the source texture triangle by triangle onto the live geometry. The mask softens the edges and lets the live eyes and mouth interior show through. Enhancement uses an unsharp mask. This is landmark-based texture transfer. It does not synthesize new views, hair, teeth or skin lighting. Large turns, occlusions, glasses, different skin tones or expressions can reveal stretching and seams. There is no identity embedding or recognition database.
