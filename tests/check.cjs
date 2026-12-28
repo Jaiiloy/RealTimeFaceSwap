@@ -19,9 +19,16 @@ async function check(browser){
      function draw(){
        if(!stream.active)return
        c.fillStyle='#292934';c.fillRect(0,0,1280,720)
-       c.save();c.translate(640+Math.sin(performance.now()/600)*92,360)
-       c.rotate(Math.sin(performance.now()/400)*.12)
-       c.drawImage(pic,-355,-355,710,710);c.restore()
+       c.save();c.translate(640+(window.still?0:Math.sin(performance.now()/600)*92),360)
+       if(!window.still)c.rotate(Math.sin(performance.now()/400)*.12)
+       c.drawImage(pic,-355,-355,710,710)
+       if(window.sideLight){
+         const light=c.createLinearGradient(-150,0,150,0)
+         light.addColorStop(0,'rgba(5,15,40,.45)')
+         light.addColorStop(1,'rgba(255,160,60,.15)')
+         c.fillStyle=light;c.fillRect(-355,-355,710,710)
+       }
+       c.restore()
        requestAnimationFrame(draw)
      }
      draw();return stream
@@ -61,6 +68,60 @@ async function check(browser){
  await paste(true)
  await page.waitForSelector('#gallery button[aria-pressed=true]')
  assert.equal(await text('toggle'),'Disable swap')
+ if(process.argv.includes('--tone')){
+   await page.evaluate(()=>window.still=true)
+   const dark=await page.evaluate(()=>{
+     const c=document.createElement('canvas');c.width=c.height=710
+     const g=c.getContext('2d');g.filter='brightness(65%)';g.drawImage(pic,0,0,710,710)
+     return c.toDataURL().split(',')[1]
+   })
+   await page.setInputFiles('#file',{name:'shadow.png',mimeType:'image/png',buffer:Buffer.from(dark,'base64')})
+   await page.waitForSelector('#gallery button:nth-child(2)[aria-pressed=true]')
+   const adjust=async(id,value)=>{
+     await page.locator('#'+id).evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input'))},value)
+     await page.waitForTimeout(500)
+   }
+   const measure=()=>page.evaluate(()=>{
+     const c=document.createElement('canvas');c.width=1280;c.height=720
+     const g=c.getContext('2d');g.drawImage(document.querySelector('video'),0,0)
+     const area=[490,220,300,300]
+     const ref=g.getImageData(...area).data
+     const out=document.querySelector('canvas').getContext('2d').getImageData(...area).data
+     let diff=0
+     for(let i=0;i<out.length;i++)diff+=Math.abs(out[i]-ref[i])
+     return diff/(300*300*3)
+   })
+   assert.equal(await page.inputValue('#match'),'100')
+   await click('start')
+   await page.waitForFunction(()=>document.querySelector('#tracking').textContent==='TRACKING')
+   const corrected=await measure()
+   await page.evaluate(()=>window.sideLight=true)
+   await page.waitForTimeout(1800)
+   const relit=await measure()
+   await adjust('match',0)
+   const unlit=await measure()
+   console.log('Uneven light RGB difference manual / auto',unlit,relit)
+   assert(relit<unlit*.85)
+   await page.evaluate(()=>window.sideLight=false)
+   await page.waitForTimeout(600)
+   const original=await measure()
+   console.log('Mean absolute RGB difference before / after',original,corrected)
+   assert(corrected<original*.75)
+   await adjust('match',100)
+   await adjust('warmth',100)
+   assert(await measure()>corrected)
+   await page.click('#gallery button:first-child')
+   assert.equal(await page.inputValue('#warmth'),'0')
+   await page.click('#gallery button:nth-child(2)')
+   assert.equal(await page.inputValue('#warmth'),'100')
+   await click('resetTone')
+   assert.equal(await page.inputValue('#warmth'),'0')
+   await page.waitForTimeout(500)
+   await page.screenshot({path:__dirname+'/tone.png',fullPage:true})
+   await click('stop')
+   console.log('Color test passed')
+   return
+ }
  if(hosted){
    const opened=page.waitForEvent('popup')
    await page.click('a[href="/obs.html"]')
@@ -88,6 +149,7 @@ async function check(browser){
  })
  await page.setInputFiles('#file',{name:'hue.webp',mimeType:'image/webp',buffer:Buffer.from(red,'base64')});await page.waitForSelector('#gallery button:nth-child(2)')
  const obs=await page.context().newPage();await obs.goto(url+'/obs')
+ await page.locator('#match').evaluate(el=>{el.value=0;el.dispatchEvent(new Event('input'))})
  await page.bringToFront()
  console.log(await page.evaluate(()=>{const g=document.createElement('canvas').getContext('webgl2');return g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)}))
  for(const mode of ['GPU','CPU']){

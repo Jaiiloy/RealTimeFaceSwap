@@ -20,6 +20,15 @@ To test the static deployment locally, run `python build.py` then `python -m htt
 
 **Privacy during live use** — Your real camera appears if swapping is off, the library is empty, or tracking fails. Facet adds no text to the video. Check the dashboard tracking status before broadcasting. Any text already in the camera feed remains visible. This is a creative effect for consenting users. Do not use it to misrepresent identity or bypass verification.
 
+## Matching the photo to your camera
+
+**Auto match** starts at 100%. Facet samples both cheeks several times a second and adjusts brightness, color, saturation, contrast and the lighting difference between the two sides of the face. Changes are smoothed to reduce flicker. The sliders fine-tune the automatic result. Set Auto match to 0% for manual correction alone. The original camera and background keep their colors.
+
+- Compare the jaw with the neck. Adjust **Brightness** first, then increase **Edge softness** if there is a visible outline.
+- Move **Warmth** left for cooler skin or right for warmer skin. Move **Tint** left for greener tones or right for more magenta.
+- Reduce **Saturation** if the face looks too colorful. Lower **Contrast** for harsh shadows or increase it if the face looks flat.
+- Each gallery photo remembers its own settings within this tab. **Reset** restores the selected photo's color controls. Obstructions and uneven light can affect matching, so use even lighting when possible.
+
 ## OBS Studio
 
 1. With Facet running, create a scene. Under **Sources**, choose **+ → Browser**. Leave **Local file** off.

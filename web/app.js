@@ -5,6 +5,23 @@ const ctx=out.getContext('2d',{alpha:false}), frame=document.createElement('canv
 const input=frame.getContext('2d',{alpha:false})
 let selected,enabled=false,session,recorder,viewer=false,publishing=false,upload,online=false
 const faces=[]
+const sliders=[...document.querySelectorAll('#colors input')]
+const defaults=Object.fromEntries(sliders.map(el=>[el.id,Number(el.defaultValue)/100]))
+function displayTone(settings){
+  $('toneMode').textContent=settings.match?'Automatic · follows camera lighting':'Manual'
+  for(const el of sliders){
+    el.value=Math.round(settings[el.id]*100)
+    el.previousElementSibling.value=el.min==='-100'?(el.value>0?'+':'')+el.value:el.value+'%'
+  }
+}
+const initialTone={...defaults}
+for(const el of sliders)el.oninput=()=>{
+  const settings=selected?.tone??initialTone
+  settings[el.id]=el.value/100
+  displayTone(settings)
+}
+$('resetTone').onclick=()=>displayTone(Object.assign(selected?.tone??initialTone,defaults))
+displayTone(initialTone)
 const hosted=document.documentElement.hasAttribute('data-hosted')
 let outputWindow
 if(hosted){
@@ -64,6 +81,7 @@ function tracker(){
 }
 function select(face){
   selected=face
+  displayTone(face.tone)
   for(const f of faces)f.button.setAttribute('aria-pressed',f===face)
   swap(true)
 }
@@ -71,6 +89,7 @@ $('clear').onclick=()=>{
   upload?.close();upload=null
   for(const face of faces)face.image.close()
   faces.length=0;selected=null;swap(false)
+  displayTone(Object.assign(initialTone,defaults))
   session?.mesh?.close();if(session)session.mesh=null
   $('gallery').replaceChildren();$('clear').disabled=true;$('consent').checked=false
   $('drop').disabled=false;message()
@@ -112,7 +131,7 @@ async function add(files){
     thumb.getContext('2d').drawImage(image,cx-side/2,cy-side/2,side,side,0,0,100,100)
     const img=new Image();img.alt=file.name;img.src=thumb.toDataURL()
     button.append(img);button.title=file.name
-    const face={button,image,points};image=null
+    const face={button,image,points,tone:{...initialTone}};image=null
     faces.push(face);button.onclick=()=>select(face);$('gallery').append(button);select(face)
   }catch(e){if(upload===job)message('Photo rejected. '+e.message)}
   finally{
@@ -265,7 +284,7 @@ async function processFrame(s,t,source=video){
     const active=live&&enabled&&selected
     if(active){
       s.mesh??=renderer()
-      s.mesh.draw(ctx,selected,live,$('blend').value/100,$('sharp').value/100)
+      s.mesh.draw(ctx,selected,live,$('blend').value/100,$('sharp').value/100,frame)
     }
     $('tracking').textContent=active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
     if(out.hidden){out.hidden=false;controls(true,true)}

@@ -14,6 +14,17 @@
 <div class="screen"><div class="empty"><svg viewBox="0 0 32 32"><path d="M4 11V5h7m10 0h7v6M4 21v6h7m10 0h7v-6M11 12v3m10-3v3m-10 5q5 5 10 0"/></svg>Output preview</div><canvas hidden></canvas></div></article>
 </section>
 <div class="row metrics"><span>FPS <b id="rate">—</b></span><span>Latency <b id="delay">—</b></span><span>GPU <b id="gpu">—</b></span><span>RAM <b id="ram">—</b></span><button class="push" disabled id="shot">Screenshot</button><button disabled id="record"><i></i> Record</button></div>
+<article class="tone">
+<div class="row"><h2>Skin tone</h2><small id="toneMode">Automatic · follows camera lighting</small><button class="push quiet" id="resetTone">Reset</button></div>
+<div id="colors">
+<label>Auto match <output></output><input type="range" id="match" value="100"></label>
+<label>Brightness <output></output><input type="range" id="brightness" min="-100" value="0"></label>
+<label>Warmth <output></output><input type="range" id="warmth" min="-100" value="0"></label>
+<label>Tint <output></output><input type="range" id="tint" min="-100" value="0"></label>
+<label>Saturation <output></output><input type="range" id="saturation" max="200" value="100"></label>
+<label>Contrast <output></output><input type="range" id="contrast" min="50" max="150" value="100"></label>
+<label>Edge softness <output></output><input type="range" id="softness" value="45"></label>
+</div></article>
 <section class="settings">
 <article><div class="row"><h2>Face library</h2><button class="push quiet" disabled id="clear">Delete all</button></div>
 <label class="consent"><input type="checkbox" id="consent"> I own these faces or have permission to use them.</label>

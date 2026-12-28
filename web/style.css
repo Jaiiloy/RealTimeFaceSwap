@@ -26,3 +26,9 @@ footer{text-align:center;padding:18px}#error{background:#482c38;color:#ffd4da;pa
 @media(max-width:690px){.settings,.views{grid-template-columns:1fr}.title,.bar{gap:6px}.local,#status{display:none}.metrics{justify-content:center}.metrics button{margin:0}.title button{padding:0 10px}}
 #signal{background:#42331e;color:#ffe0ac;padding:12px;margin-bottom:12px;border-radius:8px}
 #inputSize{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tone{padding:0 18px 4px;margin-bottom:16px}
+#colors{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:0 22px}
+#colors label{margin:0;min-width:0}
+#colors input{margin:10px 0 12px}
+#warmth{accent-color:#f1ad75}#tint{accent-color:#e592bf}
+@media(max-width:600px){.tone small{display:none}#colors{grid-template-columns:1fr 1fr}}
