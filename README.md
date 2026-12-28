@@ -22,6 +22,10 @@ To test the static deployment locally, run `python build.py` then `python -m htt
 
 ## Matching the photo to your camera
 
+The live camera supplies the eye openings, lash lines and mouth interior. Facet widens the blend around each eyelid independently during a blink and reveals more of your lips as your mouth opens. An unobstructed photo with relaxed lips and open eyes works best.
+
+On import, Google's [MediaPipe Hair Segmenter](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Hair) runs once on the photo. Its mask leaves the live image visible under detected hair, including bangs crossing the forehead. The library thumbnail still shows the original crop. Fine strands, beards and moustaches may remain. The model identifies head hair and cannot reconstruct skin hidden behind it. The [pinned model](https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/1/hair_segmenter.tflite) is bundled under Apache 2.0 and checked by setup.
+
 **Auto match** starts at 100%. Facet samples both cheeks several times a second and adjusts brightness, color, saturation, contrast and the lighting difference between the two sides of the face. Changes are smoothed to reduce flicker. The sliders fine-tune the automatic result. Set Auto match to 0% for manual correction alone. The original camera and background keep their colors.
 
 - Compare the jaw with the neck. Adjust **Brightness** first, then increase **Edge softness** if there is a visible outline.
@@ -62,6 +66,9 @@ The server binds to 127.0.0.1:8765. The browser loads all assets from this origi
 The Python virtual environment needs only the standard library. The included vendor archives allow offline setup. If absent, prepare.py fetches the pinned [MediaPipe Tasks Vision 0.10.32 package](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32) and Google's [Face Landmarker float16 v1 bundle](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). Setup verifies SHA-256 before extraction. See [Google's guide](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js), the [model card](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) and vendor/LICENSE for Apache 2.0 terms. Respect rights in any source photos.
 
 ## Troubleshooting and tests
+
+- After updating an older installation, restart the server and reload the dashboard, then re-add your photos to apply the new hair mask.
+- With the test driver installed, run `node tests/check.cjs --expressions` to check hair transparency and cheek coverage on a synthetic photo and simulate blink and speech landmark changes.
 
 - If startup fails, rerun setup.bat. A port conflict requires closing the other instance or freeing port 8765. Never turn off security software.
 - For a missing camera, check Windows Settings → Privacy & security → Camera, browser site permissions and the hardware shutter. Close other camera programs. Reconnect the device and restart capture.

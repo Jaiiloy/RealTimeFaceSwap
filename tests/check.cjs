@@ -2,7 +2,7 @@ const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const fs=require('fs')
 const hosted=process.argv.includes('--static')
-const url=hosted?'http://127.0.0.1:8793':'http://127.0.0.1:8765'
+const url=hosted?'http://127.0.0.1:8793':'http://127.0.0.1:'+(process.env.FACET_TEST_PORT||8765)
 async function check(browser){
  const page=await (await browser.newContext({viewport:{width:1440,height:940}})).newPage()
  page.setDefaultTimeout(12000)
@@ -47,6 +47,45 @@ async function check(browser){
  const upload=buffer=>page.setInputFiles('#file',{name:'photo.jpg',mimeType:'image/jpeg',buffer})
  const photo=fs.readFileSync(__dirname+'/synthetic.jpg')
  try{
+ if(process.argv.includes('--expressions')){
+   const stats=await page.evaluate(async()=>{
+     const {expressionMask}=await import('/mesh.js')
+     const worker=new Worker('/track.js')
+     const run=data=>new Promise((resolve,reject)=>{
+       worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data)
+       worker.onerror=e=>reject(Error(e.message))
+       worker.postMessage(data)
+     })
+     await pic.decode()
+     await run({device:'CPU',photo:true})
+     const {faces:[p],cutout}=await run({photo:true,image:await createImageBitmap(pic)})
+     worker.terminate()
+     const c=document.createElement('canvas')
+     c.width=c.height=512
+     const g=c.getContext('2d')
+     g.drawImage(cutout,0,0,512,512);cutout.close()
+     const alpha=(x,y)=>g.getImageData(x*512,y*512,1,1).data[3]
+     const cheeks=[50,280].map(i=>alpha(p[i].x,p[i].y))
+     const hair=[.22,.24,.26,.84,.86,.88].map(x=>alpha(x,.4))
+     // Use measured landmarks and independently close one eye and open the jaw.
+     const mask=()=>Array.from(expressionMask(p,512,512))
+     p[13].y=p[14].y;p[13].x=p[14].x
+     const rest=mask()
+     p[159]={...p[145]}
+     const blink=mask()
+     p[14].y+=.1
+     const talk=mask()
+     return {hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+       mouth:talk.filter((v,i)=>v<blink[i]).length,
+       live:[33,133,362,263,13,14].every(i=>talk[i]===0),
+       nose:talk[1]}
+   })
+   console.log(stats)
+   assert(stats.hair.filter(a=>a<50).length>=5)
+   assert(stats.cheeks.every(a=>a>220))
+   assert(stats.live&&stats.blink>5&&stats.mouth>10&&stats.nose===1)
+   return
+ }
  const paste=image=>page.evaluate(async image=>{
    const data=new DataTransfer()
    if(image){
@@ -185,7 +224,11 @@ async function check(browser){
    await click('toggle');await page.waitForFunction(()=>document.querySelector('#tracking').textContent==='SWAP OFF')
    await click('toggle');await click('stop')
    assert(await page.evaluate(()=>!testStream.active))
-   await obs.waitForFunction(()=>document.querySelector('canvas').getContext('2d').getImageData(15,15,1,1).data[3]===0,null,{polling:200})
+   // Clearing resets the canvas to one pixel wide. Inspect an in-bounds pixel.
+   await obs.waitForFunction(()=>{
+     const canvas=document.querySelector('canvas')
+     return canvas.width===1&&canvas.getContext('2d').getImageData(0,0,1,1).data[3]===0
+   },null,{polling:200})
  }
  const png=await page.evaluate(()=>{
    const c=document.createElement('canvas');c.width=c.height=512

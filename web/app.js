@@ -71,7 +71,7 @@ function tracker(){
         worker.onmessage=({data})=>{
           clearTimeout(timer)
           if(data.error)fail(data.error)
-          else resolve(data.faces)
+          else resolve(data)
         }
         worker.postMessage(data,data.image?[data.image]:[])
       })
@@ -121,9 +121,9 @@ async function add(files){
     }finally{URL.revokeObjectURL(url)}
     if(upload!==job)return
     await job.run({device:'CPU',photo:true})
-    const results=await job.run({photo:true,image:await createImageBitmap(image)})
-    if(results.length!==1)throw Error('Choose a clear, front-facing photo with exactly one visible face.')
-    if(upload!==job||!$('consent').checked)return
+    const {faces:results,cutout}=await job.run({photo:true,image:await createImageBitmap(image)})
+    if(!cutout)throw Error('Choose a clear, front-facing photo with exactly one visible face.')
+    if(upload!==job||!$('consent').checked){cutout.close();return}
     const button=document.createElement('button'), thumb=document.createElement('canvas')
     thumb.width=100;thumb.height=100
     const points=results[0],cx=points[1].x*image.width,cy=points[1].y*image.height
@@ -131,7 +131,7 @@ async function add(files){
     thumb.getContext('2d').drawImage(image,cx-side/2,cy-side/2,side,side,0,0,100,100)
     const img=new Image();img.alt=file.name;img.src=thumb.toDataURL()
     button.append(img);button.title=file.name
-    const face={button,image,points,tone:{...initialTone}};image=null
+    const face={button,image:cutout,points,tone:{...initialTone}}
     faces.push(face);button.onclick=()=>select(face);$('gallery').append(button);select(face)
   }catch(e){if(upload===job)message('Photo rejected. '+e.message)}
   finally{
@@ -271,7 +271,7 @@ async function processFrame(s,t,source=video){
     if(enabled&&selected){
       const image=await createImageBitmap(frame,{resizeWidth:640,resizeHeight:360})
       if(s!==session){image.close();return}
-      try{[live]=await s.worker.run({image})}
+      try{live=(await s.worker.run({image})).faces[0]}
       catch(e){
         if(s!==session||s.device==='CPU')throw e
         await init(s,'CPU')

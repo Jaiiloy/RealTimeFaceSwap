@@ -7,7 +7,7 @@ import prepare  # Verify bundled assets and extract the pinned runtime.
 base = Path(__file__).resolve().parent
 out = base / 'dist'
 (out / 'vendor').mkdir(parents=True, exist_ok=True)
-for name in ('face.task', 'LICENSE', 'vision_bundle.mjs',
+for name in ('face.task', 'hair.task', 'LICENSE', 'vision_bundle.mjs',
              'vision_wasm_internal.js', 'vision_wasm_internal.wasm',
              'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm'):
     copyfile(prepare.root / name, out / 'vendor' / name)

@@ -5,6 +5,44 @@ for(const ring of [F.FACE_LANDMARKS_FACE_OVAL,F.FACE_LANDMARKS_LEFT_EYE,F.FACE_L
   for(const {start,end} of ring)weights[start]=weights[end]=0
 for(const i of [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95])weights[i]=0
 
+// Feather along mesh edges so these zones follow head tilt and perspective.
+function rings(contour){
+  const seen=new Set(contour.flatMap(e=>[e.start,e.end]))
+  const expand=()=>{
+    const next=new Set()
+    for(const {start,end} of F.FACE_LANDMARKS_TESSELATION){
+      if(seen.has(start)&&!seen.has(end))next.add(end)
+      if(seen.has(end)&&!seen.has(start))next.add(start)
+    }
+    for(const i of next)seen.add(i)
+    return [...next]
+  }
+  return [[...seen],expand(),expand()]
+}
+const eyes=[rings(F.FACE_LANDMARKS_RIGHT_EYE),rings(F.FACE_LANDMARKS_LEFT_EYE)]
+const lips=rings(F.FACE_LANDMARKS_LIPS)
+const expression=new Float32Array(468)
+export function expressionMask(p,w,h){
+  expression.set(weights)
+  const dist=(a,b)=>Math.hypot((p[a].x-p[b].x)*w,(p[a].y-p[b].y)*h)
+  const ratio=(a,b,l,r)=>dist(a,b)/Math.max(1,dist(l,r))
+  const limit=x=>Math.min(1,Math.max(0,x))
+  function fade(zone,levels){
+    zone.forEach((ring,j)=>{
+      for(const i of ring)expression[i]=Math.min(expression[i],levels[j])
+    })
+  }
+  // Each lid moves independently. Keep the lash line and closed lid from the camera.
+  const openings=[ratio(159,145,33,133),ratio(386,374,362,263)]
+  openings.forEach((gap,i)=>{
+    const blink=limit((.27-gap)/.19)
+    fade(eyes[i],[0,.4-.38*blink,.9-.4*blink])
+  })
+  const speaking=limit(ratio(13,14,61,291)/.23)
+  fade(lips,[.25*(1-speaking),.66-.29*speaking,.97-.13*speaking])
+  return expression
+}
+
 // Spread the transition inward from the oval without softening the eyes or lips.
 const oval=new Set(F.FACE_LANDMARKS_FACE_OVAL.flatMap(e=>[e.start,e.end]))
 const border=new Float32Array(468)
@@ -80,7 +118,8 @@ export function renderer(){
     uniform float saturation,contrast;
     out vec4 color;
     void main(){
-      vec3 c=texture(face,v).rgb;
+      vec4 photo=texture(face,v);
+      vec3 c=photo.rgb;
       if(detail>0.){
         vec2 d=1.5/vec2(textureSize(face,0));
         vec2 x=vec2(d.x,0.), y=vec2(0.,d.y);
@@ -97,7 +136,7 @@ export function renderer(){
       c+=(adjust+manual)*smoothstep(0.,.18,luma)*(1.-smoothstep(.82,1.,luma));
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
       c=(c-.5)*contrast+.5;
-      color=vec4(clamp(c,0.,1.),smoothstep(0.,1.,a));
+      color=vec4(clamp(c,0.,1.),smoothstep(0.,1.,a)*photo.a);
     }`)
   gl.linkProgram(program)
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
@@ -112,7 +151,7 @@ export function renderer(){
       gl.bufferData(gl.ARRAY_BUFFER,array,gl.DYNAMIC_DRAW)
     }
   }
-  buffer('mask',1)(weights)
+  const setMask=buffer('mask',1)
   buffer('edge',1)(border)
   const target=buffer('pos',2),source=buffer('uv',2)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
@@ -173,6 +212,7 @@ export function renderer(){
         gl.viewport(0,0,canvas.width,canvas.height)
       }
       target(points(live))
+      setMask(expressionMask(live,canvas.width,canvas.height))
       gl.uniform1f(detail,sharp)
       gl.clear(gl.COLOR_BUFFER_BIT)
       gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0)
