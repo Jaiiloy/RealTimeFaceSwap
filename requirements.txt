@@ -1,1 +1,4 @@
-# Python 3.13.5 standard library only. Web runtime pinned in prepare.py.
+# Windows virtual camera output. Browser runtime pinned in prepare.py.
+numpy==2.5.5
+Pillow==13.0.0
+pyvirtualcam==0.15.0

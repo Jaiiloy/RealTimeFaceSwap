@@ -25,6 +25,7 @@ displayTone(initialTone)
 const hosted=document.documentElement.hasAttribute('data-hosted')
 let outputWindow
 if(hosted){
+  $('virtual').hidden=true
   document.querySelector('.local').textContent='●  On-device AI'
   for(const id of ['gpu','ram'])$(id).parentElement.hidden=true
   const link=document.querySelector('a[href="/obs"]')
@@ -178,20 +179,59 @@ function checkSignal(s,t){
   }
 }
 function controls(busy,live=false){
+  $('virtual').disabled=!live||hosted||virtualBusy
   for(const id of ['start','device','processor','fps','size'])$(id).disabled=busy
   $('stop').disabled=!busy
   for(const id of ['shot','record','full'])$(id).disabled=!live
   $('status').textContent=live?'Live':busy?'Starting…':'Camera off'
 }
-function publish(blob){
+let virtualToken='',virtualBusy=false
+function virtualState(token){
+  virtualToken=token
+  $('virtual').textContent=token?'Stop virtual camera':'Start virtual camera'
+  $('virtual').setAttribute('aria-pressed',String(Boolean(token)))
+  $('virtualInfo').hidden=!token
+}
+function virtualRequest(action,token){
+  return fetch('/virtual/'+action,{method:'POST',keepalive:action==='stop',
+    headers:{'X-Studio':'publish','X-Camera':token,'X-Height':String(out.height),'X-Fps':String(session?.fps||0)}})
+}
+function releaseVirtual(){
+  const token=virtualToken
+  virtualState('')
+  if(token)return virtualRequest('stop',token)
+}
+$('virtual').onclick=async()=>{
+  const s=session
+  if(!s||hosted||virtualBusy)return
+  if(/obs virtual camera/i.test(s.name))return message('Choose DroidCam or a physical camera as the input to avoid a video loop.')
+  message()
+  virtualBusy=true;$('virtual').disabled=true
+  try{
+    if(virtualToken){
+      await releaseVirtual()
+    }else{
+      const token=crypto.randomUUID()
+      const response=await virtualRequest('start',token)
+      if(!response.ok)throw Error(await response.text()||'Restart Facet with start.bat to enable virtual camera support.')
+      if(session===s)virtualState(token)
+      else await virtualRequest('stop',token)
+    }
+  }catch(e){message(e.message)}
+  finally{virtualBusy=false;$('virtual').disabled=!session||out.hidden}
+}
+function publish(blob,token=''){
   if(hosted){
     if(outputWindow&&!outputWindow.closed)outputWindow.postMessage({frame:blob},location.origin)
     return Promise.resolve({ok:true})
   }
-  return fetch('/frame',{method:'POST',headers:{'X-Studio':'publish'},body:blob,keepalive:!blob})
+  const headers={'X-Studio':'publish'}
+  if(token)headers['X-Camera']=token
+  return fetch('/frame',{method:'POST',headers,body:blob,keepalive:!blob})
 }
 function stop(reason){
   const s=session
+  releaseVirtual()?.catch(()=>{})
   session=null
   if(recorder?.state==='recording')recorder.stop()
   s?.worker?.close();s?.mesh?.close()
@@ -288,11 +328,20 @@ async function processFrame(s,t,source=video){
     }
     $('tracking').textContent=active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
     if(out.hidden){out.hidden=false;controls(true,true)}
-    if((hosted?outputWindow&&!outputWindow.closed:viewer)&&!publishing){
+    if((hosted?outputWindow&&!outputWindow.closed:viewer||virtualToken)&&!publishing){
       publishing=true
+      const token=virtualToken
       out.toBlob(async blob=>{
-        try{if(blob&&s===session&&!(await publish(blob)).ok)throw Error()}
-        catch{message('OBS output unavailable. Check the local server.')}
+        try{
+          if(!blob||s!==session||token!==virtualToken)return
+          const response=await publish(blob,token)
+          if(!response.ok)throw Error(await response.text())
+        }catch(e){
+          if(s===session&&token===virtualToken){
+            releaseVirtual()?.catch(()=>{})
+            message(e.message||'Video output unavailable. Check the local server.')
+          }
+        }
         finally{
           publishing=false
           if(!session)publish(null).catch(()=>{})

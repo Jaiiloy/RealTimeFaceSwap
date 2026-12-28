@@ -9,6 +9,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from virtual_camera import VirtualCamera
 
 ROOT = Path(__file__).resolve().parent
 KEY = ROOT / '.studio-key'
@@ -27,6 +28,7 @@ last_frame = 0
 last_viewer = -100
 secret = secrets.token_hex(24)
 gpu = None
+camera = VirtualCamera()
 
 
 def monitor_gpu():
@@ -126,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.allowed() and self.path == '/stop' and self.headers.get('X-Key') == secret:
             self.reply()
             return self.server.shutdown()
-        if not (self.allowed() and self.path == '/frame' and self.headers.get('Origin') == URL and self.headers.get('X-Studio') == 'publish'):
+        if not (self.allowed() and self.path in ('/frame','/virtual/start','/virtual/stop') and self.headers.get('Origin') == URL and self.headers.get('X-Studio') == 'publish'):
             self.close_connection = True
             return self.reply(code=403)
         size = self.headers.get('Content-Length','')
@@ -134,6 +136,18 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.reply(code=413)
         data = self.rfile.read(int(size))
+        token = self.headers.get('X-Camera','')
+        if self.path.startswith('/virtual/'):
+            if len(token) != 36 or data:
+                return self.reply(code=400)
+            try:
+                if self.path == '/virtual/start':
+                    camera.start(token, int(self.headers.get('X-Height','0')), int(self.headers.get('X-Fps','0')))
+                else:
+                    camera.stop(token)
+            except (RuntimeError, ValueError) as exc:
+                return self.reply(str(exc).encode(), code=409)
+            return self.reply()
         if data and not data.startswith(b'\xff\xd8'):
             return self.reply(code=400)
         with condition:
@@ -141,6 +155,11 @@ class Handler(BaseHTTPRequestHandler):
             frame = data
             last_frame = time.monotonic()
             condition.notify_all()
+        if token and data:
+            try:
+                camera.send(token, data)
+            except RuntimeError as exc:
+                return self.reply(str(exc).encode(), code=409)
         self.reply()
 
 
@@ -175,6 +194,7 @@ if __name__ == '__main__':
     with ThreadingHTTPServer(ADDR, Handler) as server:
         KEY.write_text(secret)
         threading.Thread(target=monitor_gpu,daemon=True).start()
+        threading.Thread(target=camera.watchdog,daemon=True).start()
         print('Face Studio running at', URL, flush=True)
         try:
             if '--no-browser' not in sys.argv:
@@ -183,4 +203,5 @@ if __name__ == '__main__':
         except KeyboardInterrupt:
             pass
         finally:
+            camera.stop()
             KEY.unlink(missing_ok=True)

@@ -13,7 +13,8 @@
 <article><div class="row"><h2>Face swap</h2><small class="push" id="tracking">STANDBY</small><button id="full" title="Fullscreen output" aria-label="Fullscreen output">⛶</button></div>
 <div class="screen"><div class="empty"><svg viewBox="0 0 32 32"><path d="M4 11V5h7m10 0h7v6M4 21v6h7m10 0h7v-6M11 12v3m10-3v3m-10 5q5 5 10 0"/></svg>Output preview</div><canvas hidden></canvas></div></article>
 </section>
-<div class="row metrics"><span>FPS <b id="rate">—</b></span><span>Latency <b id="delay">—</b></span><span>GPU <b id="gpu">—</b></span><span>RAM <b id="ram">—</b></span><button class="push" disabled id="shot">Screenshot</button><button disabled id="record"><i></i> Record</button></div>
+<div class="row metrics"><span>FPS <b id="rate">—</b></span><span>Latency <b id="delay">—</b></span><span>GPU <b id="gpu">—</b></span><span>RAM <b id="ram">—</b></span><button class="push" disabled id="shot">Screenshot</button><button disabled id="record"><i></i> Record</button><button disabled id="virtual" class="primary" aria-pressed="false">Start virtual camera</button></div>
+<p hidden id="virtualInfo" role="status">Select <strong>OBS Virtual Camera</strong> in Meet, Zoom, or OBS Video Capture Device. The right preview is live, including the original camera if tracking is lost. Keep this tab open.</p>
 <article class="tone">
 <div class="row"><h2>Skin tone</h2><small id="toneMode">Automatic · follows camera lighting</small><button class="push quiet" id="resetTone">Reset</button></div>
 <div id="colors">

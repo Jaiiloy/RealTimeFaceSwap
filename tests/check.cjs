@@ -49,7 +49,7 @@ async function check(browser){
  try{
  if(process.argv.includes('--expressions')){
    const stats=await page.evaluate(async()=>{
-     const {expressionMask}=await import('/mesh.js')
+     const {expressionMask,profileMesh,renderer}=await import('/mesh.js')
      const worker=new Worker('/track.js')
      const run=data=>new Promise((resolve,reject)=>{
        worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data)
@@ -63,10 +63,36 @@ async function check(browser){
      const c=document.createElement('canvas')
      c.width=c.height=512
      const g=c.getContext('2d')
-     g.drawImage(cutout,0,0,512,512);cutout.close()
+     g.drawImage(cutout,0,0,512,512)
      const alpha=(x,y)=>g.getImageData(x*512,y*512,1,1).data[3]
      const cheeks=[50,280].map(i=>alpha(p[i].x,p[i].y))
      const hair=[.22,.24,.26,.84,.86,.88].map(x=>alpha(x,.4))
+     const filter=profileMesh(),mesh=renderer()
+     const face={points:p,image:cutout,tone:{match:0,brightness:0,warmth:0,tint:0,contrast:1,saturation:1,softness:.45}}
+     const turns=[]
+     const sheet=document.createElement('canvas')
+     sheet.width=5*256;sheet.height=256
+     for(const angle of [-60,-35,0,35,60]){
+       const sin=Math.sin(angle*Math.PI/180),cos=Math.cos(angle*Math.PI/180)
+       const live=p.map(({x,y,z})=>({x:.5+(x-.5)*cos-z*sin,y,z:(x-.5)*sin+z*cos}))
+       const mask=expressionMask(live,512,512)
+       const tris=filter(p,live,mask,1)
+       function winding(points,i){
+         const a=points[tris[i]],b=points[tris[i+1]],c=points[tris[i+2]]
+         return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+       }
+       for(let i=0;i<tris.length;i+=3){
+         if(winding(p,i)*winding(live,i)<=0)throw Error('Folded triangle at '+angle)
+       }
+       g.fillStyle='#909090';g.fillRect(0,0,512,512)
+       mesh.draw(g,face,live,1,0,c)
+       sheet.getContext('2d').drawImage(c,256*turns.length,0,256,256)
+       turns.push({angle,triangles:tris.length/3,coverage:mask.reduce((a,b)=>a+b,0)})
+     }
+     mesh.close();cutout.close()
+     document.body.replaceChildren(sheet)
+     sheet.id='profiles'
+     sheet.style.cssText='position:static;width:1280px;height:256px'
      // Use measured landmarks and independently close one eye and open the jaw.
      const mask=()=>Array.from(expressionMask(p,512,512))
      p[13].y=p[14].y;p[13].x=p[14].x
@@ -75,12 +101,15 @@ async function check(browser){
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     return {turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
    })
    console.log(stats)
+   await page.locator('#profiles').screenshot({path:__dirname+'/profiles.png'})
+   assert(stats.turns.every(t=>t.coverage>100))
+   for(const i of [0,4])assert(stats.turns[i].triangles<stats.turns[2].triangles)
    assert(stats.hair.filter(a=>a<50).length>=5)
    assert(stats.cheeks.every(a=>a>220))
    assert(stats.live&&stats.blink>5&&stats.mouth>10&&stats.nose===1)

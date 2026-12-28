@@ -33,6 +33,15 @@ On import, Google's [MediaPipe Hair Segmenter](https://huggingface.co/litert-com
 - Reduce **Saturation** if the face looks too colorful. Lower **Contrast** for harsh shadows or increase it if the face looks flat.
 - Each gallery photo remembers its own settings within this tab. **Reset** restores the selected photo's color controls. Obstructions and uneven light can affect matching, so use even lighting when possible.
 
+## Use the right preview as a webcam (Windows)
+
+1. Install OBS Studio with its virtual camera driver. Run **setup.bat** once after upgrading. Use the Windows studio at http://127.0.0.1:8765/ for this feature.
+2. Choose your physical camera or DroidCam Video in Facet, start the camera, and check the right preview. Click **Start virtual camera** below it.
+3. In Google Meet open **Settings → Video → Camera** and select **OBS Virtual Camera**. In Zoom or Teams choose the same camera. In OBS Studio add a **Video Capture Device** source and select **OBS Virtual Camera**. Select the microphone separately.
+4. Keep Facet open and check your preview before joining. Apps using this camera can see the entire right output, including your real face when swapping is off or tracking fails. Click **Stop virtual camera** to stop sharing the output while keeping the preview running.
+
+Facet sends video directly to the installed driver. OBS Studio can remain closed. Only one app can send to this driver at a time. If you want to add OBS overlays or scenes before a call, stop Facet's virtual camera and use the Browser Source workflow below instead. To avoid feedback, never use OBS Virtual Camera as Facet's input.
+
 ## OBS Studio
 
 1. With Facet running, create a scene. Under **Sources**, choose **+ → Browser**. Leave **Local file** off.
@@ -63,7 +72,7 @@ FPS measures processed frames per second. Latency averages local processing time
 
 The server binds to 127.0.0.1:8765. The browser loads all assets from this origin. Source files and landmarks stay in browser memory. Only output frames are relayed to the Python process on loopback for viewers. The URL has no password. Other local programs and users on this machine may view output while the studio runs. Do not expose or forward the port. No telemetry, cloud inference, firewall changes or background Windows service.
 
-The Python virtual environment needs only the standard library. The included vendor archives allow offline setup. If absent, prepare.py fetches the pinned [MediaPipe Tasks Vision 0.10.32 package](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32) and Google's [Face Landmarker float16 v1 bundle](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). Setup verifies SHA-256 before extraction. See [Google's guide](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js), the [model card](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) and vendor/LICENSE for Apache 2.0 terms. Respect rights in any source photos.
+Windows setup installs pinned NumPy, Pillow and pyvirtualcam wheels from PyPI into the virtual environment for virtual camera output. Internet access is needed for initial installation. If the bundled files are absent, prepare.py fetches the pinned [MediaPipe Tasks Vision 0.10.32 package](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32) and Google's [Face Landmarker float16 v1 bundle](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). Setup verifies SHA-256 before extraction. See [Google's guide](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js), the [model card](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) and vendor/LICENSE for Apache 2.0 terms. Respect rights in any source photos.
 
 ## Troubleshooting and tests
 

@@ -32,3 +32,5 @@ footer{text-align:center;padding:18px}#error{background:#482c38;color:#ffd4da;pa
 #colors input{margin:10px 0 12px}
 #warmth{accent-color:#f1ad75}#tint{accent-color:#e592bf}
 @media(max-width:600px){.tone small{display:none}#colors{grid-template-columns:1fr 1fr}}
+#virtual[aria-pressed=true]{background:#84384c;border-color:#dc7994}
+#virtualInfo{background:#192d2c;color:#93e4ce;padding:12px 16px;border-radius:9px}

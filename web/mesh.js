@@ -1,5 +1,54 @@
 import {FaceLandmarker as F} from '/vendor/vision_bundle.mjs'
 const indices=new Uint16Array(F.FACE_LANDMARKS_TESSELATION.map(e=>e.start))
+
+// A profile can project the far cheek onto the nose. Reject reversed triangles
+// and taper coverage near the silhouette using the surrounding surface areas.
+export function profileMesh(){
+  const visible=new Uint16Array(indices.length)
+  const projected=new Float32Array(468),surface=new Float32Array(468)
+  const sourceArea=new Float32Array(468),targetArea=new Float32Array(468)
+  function ramp(x,lo,hi){
+    const t=Math.max(0,Math.min(1,(x-lo)/(hi-lo)))
+    return t*t*(3-2*t)
+  }
+  return (src,dst,mask,aspect)=>{
+    projected.fill(0);surface.fill(0);sourceArea.fill(0);targetArea.fill(0)
+    let count=0,totalSrc=0,totalDst=0
+    for(let i=0;i<indices.length;i+=3){
+      const a=indices[i],b=indices[i+1],c=indices[i+2]
+      const s=src[a],t=src[b],u=src[c]
+      const ref=(t.x-s.x)*(u.y-s.y)-(u.x-s.x)*(t.y-s.y)
+      const p=dst[a],q=dst[b],r=dst[c]
+      // MediaPipe depth uses the same scale as normalized x.
+      const x=q.x-p.x,y=(q.y-p.y)*aspect,z=q.z-p.z
+      const X=r.x-p.x,Y=(r.y-p.y)*aspect,Z=r.z-p.z
+      const nx=y*Z-z*Y,ny=z*X-x*Z,nz=x*Y-y*X
+      const area=Math.sqrt(nx*nx+ny*ny+nz*nz)
+      const front=ref*nz>0
+      if(front){
+        visible[count++]=a;visible[count++]=b;visible[count++]=c
+      }
+      totalSrc+=Math.abs(ref);totalDst+=Math.abs(nz)
+      for(let k=i;k<i+3;k++){
+        const j=indices[k]
+        projected[j]+=front?Math.abs(nz):0
+        surface[j]+=area
+        sourceArea[j]+=Math.abs(ref)
+        targetArea[j]+=Math.abs(nz)
+      }
+    }
+    const scale=totalDst/Math.max(totalSrc,1e-8)
+    for(let j=0;j<468;j++){
+      const facing=projected[j]/Math.max(surface[j],1e-8)
+      const stretch=targetArea[j]/Math.max(sourceArea[j]*scale,1e-8)
+      // Naturally steep features (nostrils) need no fade if the photo and
+      // camera still agree on the projected size of the surrounding patch.
+      const compressed=ramp(projected[j]/Math.max(sourceArea[j]*scale,1e-8),.12,.78)
+      mask[j]*=Math.max(compressed,ramp(facing,.06,.46))*(1-ramp(stretch,1.9,4))
+    }
+    return visible.subarray(0,count)
+  }
+}
 const weights=new Float32Array(468).fill(1)
 for(const ring of [F.FACE_LANDMARKS_FACE_OVAL,F.FACE_LANDMARKS_LEFT_EYE,F.FACE_LANDMARKS_RIGHT_EYE])
   for(const {start,end} of ring)weights[start]=weights[end]=0
@@ -88,8 +137,10 @@ function skinSampler(){
 
 export function renderer(){
   const canvas=document.createElement('canvas')
-  const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:false})
+  const gl=canvas.getContext('webgl2',{alpha:true,depth:true,antialias:true,premultipliedAlpha:true})
   if(!gl)throw Error('WebGL 2 is unavailable. Enable graphics acceleration in Edge or Chrome.')
+  gl.enable(gl.DEPTH_TEST)
+  const profile=profileMesh()
   const program=gl.createProgram()
   function shader(type,code){
     const s=gl.createShader(type)
@@ -98,13 +149,14 @@ export function renderer(){
     gl.attachShader(program,s)
   }
   shader(gl.VERTEX_SHADER,`#version 300 es
-    in vec2 pos,uv;
+    in vec3 pos;
+    in vec2 uv;
     in float mask,edge;
     uniform float softness;
     out vec2 v;
     out float a;
     void main(){
-      gl_Position=vec4(pos.x*2.-1.,1.-pos.y*2.,0.,1.);
+      gl_Position=vec4(pos.x*2.-1.,1.-pos.y*2.,pos.z,1.);
       v=uv;a=mask*(1.-.65*edge*softness);
     }`)
   shader(gl.FRAGMENT_SHADER,`#version 300 es
@@ -119,12 +171,12 @@ export function renderer(){
     out vec4 color;
     void main(){
       vec4 photo=texture(face,v);
-      vec3 c=photo.rgb;
+      vec3 c=photo.rgb/max(photo.a,.001);
       if(detail>0.){
         vec2 d=1.5/vec2(textureSize(face,0));
         vec2 x=vec2(d.x,0.), y=vec2(0.,d.y);
-        vec3 avg=(texture(face,v+x).rgb+texture(face,v-x).rgb+
-          texture(face,v+y).rgb+texture(face,v-y).rgb)*.25;
+        vec4 taps=texture(face,v+x)+texture(face,v-x)+texture(face,v+y)+texture(face,v-y);
+        vec3 avg=taps.rgb/max(taps.a,.001);
         c+=detail*(c-avg);
       }
       float luma=dot(clamp(c,0.,1.),vec3(.2126,.7152,.0722));
@@ -136,7 +188,8 @@ export function renderer(){
       c+=(adjust+manual)*smoothstep(0.,.18,luma)*(1.-smoothstep(.82,1.,luma));
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
       c=(c-.5)*contrast+.5;
-      color=vec4(clamp(c,0.,1.),smoothstep(0.,1.,a)*photo.a);
+      float alpha=smoothstep(0.,1.,a)*photo.a;
+      color=vec4(clamp(c,0.,1.)*alpha,alpha);
     }`)
   gl.linkProgram(program)
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
@@ -153,28 +206,32 @@ export function renderer(){
   }
   const setMask=buffer('mask',1)
   buffer('edge',1)(border)
-  const target=buffer('pos',2),source=buffer('uv',2)
+  const target=buffer('pos',3),source=buffer('uv',2)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices.byteLength,gl.DYNAMIC_DRAW)
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
   const detail=gl.getUniformLocation(program,'detail')
   const uniforms=Object.fromEntries(['correction','manual','contrast','saturation','softness','center','adaptive','cheekAxis'].map(k=>[k,gl.getUniformLocation(program,k)]))
   const sample=skinSampler()
   let lastSample=-Infinity,offset=new Float32Array(6)
-  const coords=new Float32Array(936)
-  function points(list){
-    for(let i=0;i<468;i++){coords[2*i]=list[i].x;coords[2*i+1]=list[i].y}
-    return coords
+  const coords=new Float32Array(468*3)
+  function points(list,stride){
+    for(let i=0;i<468;i++){
+      coords[stride*i]=list[i].x;coords[stride*i+1]=list[i].y
+      if(stride===3)coords[stride*i+2]=list[i].z
+    }
+    return coords.subarray(0,468*stride)
   }
   let current
   return {
     draw(ctx,face,live,blend,sharp,frame){
       if(gl.isContextLost())throw Error('Graphics context lost. Restart the camera.')
       if(current!==face){
-        source(points(face.points))
+        source(points(face.points,2))
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,face.image)
+        gl.generateMipmap(gl.TEXTURE_2D)
         current=face
         lastSample=-Infinity;offset.fill(0)
         // Project texture coordinates along the cheek line so shading follows rotation.
@@ -211,11 +268,14 @@ export function renderer(){
         canvas.width=ctx.canvas.width;canvas.height=ctx.canvas.height
         gl.viewport(0,0,canvas.width,canvas.height)
       }
-      target(points(live))
-      setMask(expressionMask(live,canvas.width,canvas.height))
+      target(points(live,3))
+      const mask=expressionMask(live,canvas.width,canvas.height)
+      const triangles=profile(face.points,live,mask,canvas.height/canvas.width)
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,triangles)
+      setMask(mask)
       gl.uniform1f(detail,sharp)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0)
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+      gl.drawElements(gl.TRIANGLES,triangles.length,gl.UNSIGNED_SHORT,0)
       ctx.globalAlpha=blend;ctx.drawImage(canvas,0,0);ctx.globalAlpha=1
     },
     close(){current=null;gl.getExtension('WEBGL_lose_context')?.loseContext()}
