@@ -135,6 +135,119 @@ function skinSampler(){
   }
 }
 
+// Measure in the head's coordinate system. Eye corners stay relatively stable
+// during blinks. Subtract the lip opening so speech doesn't shorten the chin.
+export function proportions(p,w,h){
+  const distance=(a,b)=>Math.hypot((p[a].x-p[b].x)*w,(p[a].y-p[b].y)*h,(p[a].z-p[b].z)*w)
+  const gap=distance(13,14)
+  const scale=Math.max(1,distance(33,263))
+  const rise=(a,b)=>Math.hypot((p[a].x-p[b].x)*w,(p[a].y-p[b].y)*h)
+  return [distance(103,332),distance(234,454),distance(172,397),distance(150,379),
+          rise(10,168),Math.max(1,rise(168,152)-.8*gap)].map(x=>x/scale)
+}
+
+// Warp the completed composite, including the actual silhouette. Moving only
+// the face triangles would leave the original jaw visible under a smaller one.
+function headPass(gl,compile){
+  const pass=gl.createProgram()
+  compile(gl.VERTEX_SHADER,`#version 300 es
+    void main(){
+      vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+      gl_Position=vec4(p*2.-1.,0.,1.);
+    }`,pass)
+  compile(gl.FRAGMENT_SHADER,`#version 300 es
+    precision highp float;
+    uniform sampler2D composite;
+    uniform vec2 origin,rightAxis;
+    uniform vec3 extent;
+    uniform vec4 widths;
+    uniform vec2 heights;
+    out vec4 pixel;
+    void main(){
+      vec2 size=vec2(textureSize(composite,0));
+      vec2 pos=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y);
+      mat2 basis=mat2(rightAxis,vec2(-rightAxis.y,rightAxis.x));
+      vec2 local=transpose(basis)*(pos-origin);
+      float x=abs(local.x)/extent.x;
+      float y=local.y/(local.y<0.?extent.y:extent.z);
+      float width=mix(widths.x,widths.y,smoothstep(-.75,.2,y));
+      width=mix(width,widths.z,smoothstep(.2,.69,y));
+      width=mix(width,widths.w,smoothstep(.69,.95,y));
+      // Hold the eye and mouth centers steady and let the jawline move.
+      float radius=length(vec2(x,y<0.?y*.72:y*.88));
+      float falloff=1.-smoothstep(1.02,1.48,radius);
+      float sides=smoothstep(.38,.97,x+max(0.,y-.36)*.73);
+      float vertical=y<0.?heights.x*smoothstep(.32,.98,-y):heights.y*smoothstep(.54,1.,y);
+      vec2 shift=local*vec2(width*sides,vertical)*falloff;
+      pixel=texture(composite,(pos-basis*shift)/size);
+    }`,pass)
+  gl.linkProgram(pass)
+  if(!gl.getProgramParameter(pass,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pass))
+  const loc=name=>gl.getUniformLocation(pass,name)
+  const uniforms=Object.fromEntries(['origin','rightAxis','extent','widths','heights','composite'].map(k=>[k,loc(k)]))
+  const texture=gl.createTexture()
+  gl.activeTexture(gl.TEXTURE1)
+  gl.bindTexture(gl.TEXTURE_2D,texture)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
+  gl.activeTexture(gl.TEXTURE0)
+  let previous=null,last=0
+  const filtered=new Float32Array(6)
+  return (ctx,face,p,strength,now)=>{
+    if(!strength)return
+    const {width:w,height:h}=ctx.canvas
+    const dx=(p[263].x-p[33].x)*w,dy=(p[263].y-p[33].y)*h
+    const span=Math.hypot(dx,dy)
+    if(span<12)return
+    const rx=dx/span,ry=dy/span
+    const yaw=Math.abs(p[263].z-p[33].z)*w/span
+    const confidence=Math.max(0,Math.min(1,(1.3-yaw)/.85))
+    if(!confidence)return
+    const midX=(p[234].x+p[454].x)*w/2,midY=(p[234].y+p[454].y)*h/2
+    // Center vertical deformation at the eye line, even when the head rolls.
+    const shift=-(p[168].x*w-midX)*ry+(p[168].y*h-midY)*rx
+    const x=midX-ry*shift,y=midY+rx*shift
+    const vertical=i=>(p[i].y*h-y)*rx-(p[i].x*w-x)*ry
+    const half=((p[454].x-p[234].x)*w*rx+(p[454].y-p[234].y)*h*ry)/2
+    const top=-vertical(10),bottom=vertical(152)
+    if(Math.min(half,top,bottom)<10)return
+    face.proportions??=proportions(face.points,face.image.width,face.image.height)
+    const live=proportions(p,w,h)
+    const ease=face===previous?1-Math.exp(-(now-last)/320):1
+    previous=face;last=now
+    const effect=confidence*strength
+    for(let i=0;i<6;i++){
+      const bound=i>=4?.115:.16
+      const target=Math.max(-bound,Math.min(bound,1-live[i]/Math.max(.01,face.proportions[i])))
+      filtered[i]+=(target-filtered[i])*ease
+    }
+    if(!filtered.some(v=>Math.abs(v)*effect>.004))return
+    // Only shade a rectangle around the head, leaving distant pixels untouched.
+    const rw=Math.ceil(1.5*Math.hypot(half*rx,Math.max(top/.72,bottom/.88)*ry))
+    const rh=Math.ceil(1.5*Math.hypot(half*ry,Math.max(top/.72,bottom/.88)*rx))
+    const left=Math.max(0,Math.floor(x-rw)),upper=Math.max(0,Math.floor(y-rh))
+    const width=Math.min(w,Math.ceil(x+rw))-left,height=Math.min(h,Math.ceil(y+rh))-upper
+    if(width<=0||height<=0)return
+    gl.activeTexture(gl.TEXTURE1)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,ctx.canvas)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.useProgram(pass)
+    gl.uniform1i(uniforms.composite,1)
+    gl.uniform2f(uniforms.origin,x,y)
+    gl.uniform2f(uniforms.rightAxis,rx,ry)
+    gl.uniform3f(uniforms.extent,half,top,bottom)
+    gl.uniform4f(uniforms.widths,...filtered.subarray(0,4).map(v=>v*effect))
+    gl.uniform2f(uniforms.heights,filtered[4]*effect,filtered[5]*effect)
+    gl.disable(gl.DEPTH_TEST)
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(left,h-upper-height,width,height)
+    gl.drawArrays(gl.TRIANGLES,0,3)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.enable(gl.DEPTH_TEST)
+    ctx.drawImage(gl.canvas,left,upper,width,height,left,upper,width,height)
+  }
+}
+
 export function renderer(){
   const canvas=document.createElement('canvas')
   const gl=canvas.getContext('webgl2',{alpha:true,depth:true,antialias:true,premultipliedAlpha:true})
@@ -142,11 +255,11 @@ export function renderer(){
   gl.enable(gl.DEPTH_TEST)
   const profile=profileMesh()
   const program=gl.createProgram()
-  function shader(type,code){
+  function shader(type,code,destination=program){
     const s=gl.createShader(type)
     gl.shaderSource(s,code);gl.compileShader(s)
     if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s))
-    gl.attachShader(program,s)
+    gl.attachShader(destination,s)
   }
   shader(gl.VERTEX_SHADER,`#version 300 es
     in vec3 pos;
@@ -225,9 +338,11 @@ export function renderer(){
     return coords.subarray(0,468*stride)
   }
   let current
+  const reshape=headPass(gl,shader)
   return {
     draw(ctx,face,live,blend,sharp,frame){
       if(gl.isContextLost())throw Error('Graphics context lost. Restart the camera.')
+      gl.useProgram(program)
       if(current!==face){
         source(points(face.points,2))
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,face.image)
@@ -277,6 +392,7 @@ export function renderer(){
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
       gl.drawElements(gl.TRIANGLES,triangles.length,gl.UNSIGNED_SHORT,0)
       ctx.globalAlpha=blend;ctx.drawImage(canvas,0,0);ctx.globalAlpha=1
+      reshape(ctx,face,live,face.shape*Math.min(1,blend*2),now)
     },
     close(){current=null;gl.getExtension('WEBGL_lose_context')?.loseContext()}
   }

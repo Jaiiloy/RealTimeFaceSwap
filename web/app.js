@@ -50,6 +50,15 @@ function swap(on){
 }
 $('toggle').onclick=()=>swap(!enabled)
 for(const id of ['sharp','blend'])$(id).oninput=()=>$(id).previousElementSibling.value=$(id).value+'%'
+function showShape(value){
+  $('shape').value=value
+  $('shape').previousElementSibling.value=value+'%'
+}
+$('shape').oninput=()=>{
+  const value=Number($('shape').value)
+  if(selected)selected.shape=value/100
+  showShape(value)
+}
 if(!hosted)$('url').value=location.origin+'/obs'
 if(!hosted)$('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText($('url').value);$('copy').textContent='Copied'
@@ -82,6 +91,7 @@ function tracker(){
 }
 function select(face){
   selected=face
+  showShape(Math.round(face.shape*100))
   displayTone(face.tone)
   for(const f of faces)f.button.setAttribute('aria-pressed',f===face)
   swap(true)
@@ -90,6 +100,7 @@ $('clear').onclick=()=>{
   upload?.close();upload=null
   for(const face of faces)face.image.close()
   faces.length=0;selected=null;swap(false)
+  showShape(80)
   displayTone(Object.assign(initialTone,defaults))
   session?.mesh?.close();if(session)session.mesh=null
   $('gallery').replaceChildren();$('clear').disabled=true;$('consent').checked=false
@@ -132,7 +143,7 @@ async function add(files){
     thumb.getContext('2d').drawImage(image,cx-side/2,cy-side/2,side,side,0,0,100,100)
     const img=new Image();img.alt=file.name;img.src=thumb.toDataURL()
     button.append(img);button.title=file.name
-    const face={button,image:cutout,points,tone:{...initialTone}}
+    const face={button,image:cutout,points,tone:{...initialTone},shape:selected?.shape??Number($('shape').value)/100}
     faces.push(face);button.onclick=()=>select(face);$('gallery').append(button);select(face)
   }catch(e){if(upload===job)message('Photo rejected. '+e.message)}
   finally{

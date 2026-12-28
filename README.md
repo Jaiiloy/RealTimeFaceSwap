@@ -20,6 +20,12 @@ To test the static deployment locally, run `python build.py` then `python -m htt
 
 **Privacy during live use** — Your real camera appears if swapping is off, the library is empty, or tracking fails. Facet adds no text to the video. Check the dashboard tracking status before broadcasting. Any text already in the camera feed remains visible. This is a creative effect for consenting users. Do not use it to misrepresent identity or bypass verification.
 
+## Matching head shape
+
+**Head shape** in Swap controls starts at 80%. The photo's forehead, cheek, jaw and chin proportions guide the visible outline. Use a front-facing portrait with a relaxed expression. Set the slider to 0% for your own outline or 100% for the strongest transfer. Each thumbnail keeps its own adjustment while the tab is open. The effect follows head tilt and fades on sharp turns.
+
+This adjusts the visible front of the head. It cannot recover an unseen profile or replace the hairstyle. Nearby hair, glasses and background lines can bend with the outline. Reduce the slider if this is noticeable. Zero also skips the extra rendering pass.
+
 ## Matching the photo to your camera
 
 The live camera supplies the eye openings, lash lines and mouth interior. Facet widens the blend around each eyelid independently during a blink and reveals more of your lips as your mouth opens. An unobstructed photo with relaxed lips and open eyes works best.

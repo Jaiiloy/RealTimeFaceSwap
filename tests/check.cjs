@@ -47,7 +47,7 @@ async function check(browser){
  const upload=buffer=>page.setInputFiles('#file',{name:'photo.jpg',mimeType:'image/jpeg',buffer})
  const photo=fs.readFileSync(__dirname+'/synthetic.jpg')
  try{
- if(process.argv.includes('--expressions')){
+ if(process.argv.includes('--expressions')||process.argv.includes('--shape')){
    const stats=await page.evaluate(async()=>{
      const {expressionMask,profileMesh,renderer}=await import('/mesh.js')
      const worker=new Worker('/track.js')
@@ -89,8 +89,36 @@ async function check(browser){
        sheet.getContext('2d').drawImage(c,256*turns.length,0,256,256)
        turns.push({angle,triangles:tris.length/3,coverage:mask.reduce((a,b)=>a+b,0)})
      }
-     mesh.close();cutout.close()
-     document.body.replaceChildren(sheet)
+     const changed=p.map(({x,y,z})=>({x:.5+(x-.5)*(y>.56?1.16:1),y:y>.7?y+(y-.7)*1.3:y,z}))
+     const demo=document.createElement('canvas')
+     demo.width=1024;demo.height=512
+     const renderShape=strength=>{
+       // Isolate the shape pass by using an invisible photo texture on top of the portrait.
+       g.putImageData(base,0,0)
+       dummy.shape=strength
+       mesh.draw(g,dummy,p,1,0,c)
+       demo.getContext('2d').drawImage(c,strength*512,0)
+       return g.getImageData(0,0,512,512).data
+     }
+     const blank=new OffscreenCanvas(512,512)
+     blank.getContext('2d').clearRect(0,0,512,512)
+     const dummy={...face,image:blank.transferToImageBitmap(),points:changed}
+     g.drawImage(pic,0,0,512,512)
+     const base=g.getImageData(0,0,512,512),ref=base.data
+     const off=renderShape(0),on=renderShape(1)
+     mesh.close();dummy.image.close();cutout.close()
+     let jaw=0,background=0,disabled=0,eye=0
+     for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+       const i=4*(y*512+x)
+       const d=Math.abs(off[i]-on[i])
+       if(y>320&&d>8)jaw++
+       if((x<20||x>492)&&d>1)background++
+       if(x>222&&x<288&&y>231&&y<251&&d>1)eye++
+       if(Math.abs(off[i]-ref[i])>1)disabled++
+     }
+     document.body.prepend(sheet,demo)
+     demo.id='reshape'
+     demo.style.cssText='position:static;width:1024px;height:512px'
      sheet.id='profiles'
      sheet.style.cssText='position:static;width:1280px;height:256px'
      // Use measured landmarks and independently close one eye and open the jaw.
@@ -101,13 +129,15 @@ async function check(browser){
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     return {jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
    })
    console.log(stats)
    await page.locator('#profiles').screenshot({path:__dirname+'/profiles.png'})
+   await page.locator('#reshape').screenshot({path:__dirname+'/reshape.png'})
+   assert(stats.jaw>1500&&stats.background===0&&stats.disabled===0&&stats.eye===0)
    assert(stats.turns.every(t=>t.coverage>100))
    for(const i of [0,4])assert(stats.turns[i].triangles<stats.turns[2].triangles)
    assert(stats.hair.filter(a=>a<50).length>=5)
@@ -178,9 +208,12 @@ async function check(browser){
    await adjust('match',100)
    await adjust('warmth',100)
    assert(await measure()>corrected)
+   await adjust('shape',20)
    await page.click('#gallery button:first-child')
+   assert.equal(await page.inputValue('#shape'),'80')
    assert.equal(await page.inputValue('#warmth'),'0')
    await page.click('#gallery button:nth-child(2)')
+   assert.equal(await page.inputValue('#shape'),'20')
    assert.equal(await page.inputValue('#warmth'),'100')
    await click('resetTone')
    assert.equal(await page.inputValue('#warmth'),'0')
