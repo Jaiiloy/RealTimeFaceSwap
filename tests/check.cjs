@@ -106,6 +106,23 @@ async function check(browser){
      g.drawImage(pic,0,0,512,512)
      const base=g.getImageData(0,0,512,512),ref=base.data
      const off=renderShape(0),on=renderShape(1)
+     // A protruding reference nose must shift opposite ways on left/right turns.
+     // A horizontal grayscale ramp makes the displacement directly measurable.
+     const profileShifts=[],chinShifts=[]
+     for(const angle of [-70,-55,55,70]){
+       const sin=Math.sin(angle*Math.PI/180),cos=Math.cos(angle*Math.PI/180)
+       const live=p.map(({x,y,z})=>({x:.5+(x-.5)*cos-z*sin,y,z:(x-.5)*sin+z*cos}))
+       const read=(extra,id=1)=>{
+         const ramp=g.createLinearGradient(0,0,512,0)
+         ramp.addColorStop(0,'black');ramp.addColorStop(1,'white')
+         g.fillStyle=ramp;g.fillRect(0,0,512,512)
+         const points=p.map((v,i)=>({...v,z:v.z-(i===id?extra:0)}))
+         mesh.draw(g,{...dummy,points,proportions:null,depth:null},live,1,0,c)
+         return g.getImageData(live[id].x*512,live[id].y*512,1,1).data[0]
+       }
+       profileShifts.push(read(0)-read(.03))
+       chinShifts.push(read(0,152)-read(.05,152))
+     }
      // Independently widen each source feature and verify the corresponding
      // live pixels move even when the source texture itself is transparent.
      const features=[]
@@ -146,7 +163,7 @@ async function check(browser){
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     return {profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
@@ -156,6 +173,8 @@ async function check(browser){
    await page.locator('#reshape').screenshot({path:__dirname+'/reshape.png'})
    assert(stats.jaw>1500&&stats.background===0&&stats.disabled===0&&stats.eye===0)
    assert(stats.features.every(count=>count>50))
+   assert(stats.profileShifts.every((n,i)=>i<2?n< -2:n>2))
+   assert(stats.chinShifts.every((n,i)=>i<2?n< -1:n>1))
    assert(stats.turns.every(t=>t.coverage>100))
    for(const i of [0,4])assert(stats.turns[i].triangles<stats.turns[2].triangles)
    assert(stats.hair.filter(a=>a<50).length>=5)

@@ -149,6 +149,22 @@ export function proportions(p,w,h){
           rise(0,13)+rise(14,17)].map(x=>x/scale)
 }
 
+// Express relief in an eye-aligned 3D frame, independent of image crop and yaw.
+// MediaPipe estimates this depth even for a single front-facing portrait.
+const profileAnchors=[10,1,0,152,172,397]
+function headBasis(p,w,h){
+  const delta=(a,b)=>[(p[a].x-p[b].x)*w,(p[a].y-p[b].y)*h,(p[a].z-p[b].z)*w]
+  const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x]
+  const unit=v=>{const n=Math.max(1e-6,Math.hypot(...v));return v.map(x=>x/n)}
+  const across=delta(263,33),span=Math.max(1,Math.hypot(...across))
+  const right=unit(across),back=unit(cross(right,delta(152,10))),down=cross(back,right)
+  const dot=(v,u)=>v[0]*u[0]+v[1]*u[1]+v[2]*u[2]
+  const depth=profileAnchors.map(i=>-dot(delta(i,33),back)/span)
+  // Keep the two jaw corners symmetric, even when the reference is tilted.
+  depth[4]=depth[5]=(depth[4]+depth[5])*.5
+  return {span,depth,down,back,right}
+}
+
 // Warp the completed composite, including the actual silhouette. Moving only
 // the face triangles would leave the original jaw visible under a smaller one.
 function headPass(gl,compile){
@@ -167,6 +183,8 @@ function headPass(gl,compile){
     uniform vec2 heights;
     uniform vec4 eyeCenters,lowerCenters,features;
     uniform float lipHeight;
+    uniform vec4 contour[6];
+    uniform float turn;
     vec2 feature(vec2 point,vec2 anchor,vec2 radius,vec2 change){
       vec2 d=point-anchor;
       return d*change*(1.-smoothstep(.45,1.,length(d/radius)));
@@ -194,11 +212,25 @@ function headPass(gl,compile){
       shift+=feature(local,eyeCenters.zw,eyes,vec2(features.x,features.x*.75));
       shift+=feature(local,lowerCenters.xy,extent.x*vec2(.42,.51),features.yz)*smoothstep(.10,.26,y);
       shift+=feature(local,lowerCenters.zw,extent.x*vec2(.67,.32),vec2(features.w,lipHeight));
-      pixel=texture(composite,(pos-basis*shift)/size);
+      // At a turn the silhouette follows facial relief, not just frontal width.
+      if(turn>.001){
+        for(int i=0;i<6;i++){
+          vec2 d=(local-contour[i].xy)/contour[i].w;
+          float weight=1.-smoothstep(.12,1.,length(d));
+          shift.x+=weight*contour[i].z;
+        }
+      }
+      vec2 displacement=basis*shift;
+      vec2 room=min(pos,size-pos);
+      displacement*=smoothstep(vec2(0.),abs(displacement)*1.6+1.,room);
+      pixel=texture(composite,(pos-displacement)/size);
     }`,pass)
   gl.linkProgram(pass)
   if(!gl.getProgramParameter(pass,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pass))
   const loc=name=>gl.getUniformLocation(pass,name)
+  const contourLoc=loc('contour[0]'),turnLoc=loc('turn')
+  const contour=new Float32Array(24),relief=new Float32Array(6)
+  const radii=[.54,.32,.27,.43,.46,.46]
   const uniforms=Object.fromEntries(['origin','rightAxis','extent','widths','heights','composite','eyeCenters','lowerCenters','features','lipHeight'].map(k=>[k,loc(k)]))
   const texture=gl.createTexture()
   gl.activeTexture(gl.TEXTURE1)
@@ -212,35 +244,51 @@ function headPass(gl,compile){
   return (ctx,face,p,strength,now)=>{
     if(!strength)return
     const {width:w,height:h}=ctx.canvas
-    const dx=(p[263].x-p[33].x)*w,dy=(p[263].y-p[33].y)*h
-    const span=Math.hypot(dx,dy)
-    if(span<12)return
-    const rx=dx/span,ry=dy/span
-    const yaw=Math.abs(p[263].z-p[33].z)*w/span
-    const confidence=Math.max(0,Math.min(1,(1.3-yaw)/.85))
-    if(!confidence)return
+    const {span,depth,down,back,right}=headBasis(p,w,h)
+    const roll=Math.hypot(down[0],down[1])
+    if(span<12||roll<.45)return
+    const rx=down[1]/roll,ry=-down[0]/roll
+    const yaw=-(back[0]*rx+back[1]*ry)
+    const turn=Math.min(1,Math.max(0,(Math.abs(yaw)-.12)/.66))
     const midX=(p[234].x+p[454].x)*w/2,midY=(p[234].y+p[454].y)*h/2
     // Center vertical deformation at the eye line, even when the head rolls.
     const shift=-(p[168].x*w-midX)*ry+(p[168].y*h-midY)*rx
     const x=midX-ry*shift,y=midY+rx*shift
     const vertical=i=>(p[i].y*h-y)*rx-(p[i].x*w-x)*ry
-    const half=((p[454].x-p[234].x)*w*rx+(p[454].y-p[234].y)*h*ry)/2
+    const projected=((p[454].x-p[234].x)*w*rx+(p[454].y-p[234].y)*h*ry)/2
+    const half=Math.max(projected,span*.65)
     const top=-vertical(10),bottom=vertical(152)
     if(Math.min(half,top,bottom)<10)return
     face.proportions??=proportions(face.points,face.image.width,face.image.height)
+    face.depth??=headBasis(face.points,face.image.width,face.image.height).depth
     const live=proportions(p,w,h)
     const ease=face===previous?1-Math.exp(-(now-last)/320):1
     previous=face;last=now
-    const effect=confidence*strength
+    const effect=strength
     for(let i=0;i<filtered.length;i++){
       const bound=bounds[i]
       const target=Math.max(-bound,Math.min(bound,1-live[i]/Math.max(.01,face.proportions[i])))
       filtered[i]+=(target-filtered[i])*ease
     }
-    if(!filtered.some(v=>Math.abs(v)*effect>.004))return
+    const anchor=(a,b)=>{
+      const u=(p[a].x+p[b].x)*w*.5-x,v=(p[a].y+p[b].y)*h*.5-y
+      return [u*rx+v*ry,v*rx-u*ry]
+    }
+    let reach=0
+    profileAnchors.forEach((id,i)=>{
+      const [u,v]=anchor(id,id)
+      const limit=i===1?.085:.105
+      const diff=Math.max(-limit,Math.min(limit,face.depth[i]-depth[i]))
+      relief[i]+=(diff-relief[i])*ease
+      const far=(i===4&&right[2]<0)||(i===5&&right[2]>0)
+      const move=span*yaw*turn*strength*relief[i]*(far?1-turn:1)
+      contour.set([u,v,move,span*radii[i]],i*4)
+      reach=Math.max(reach,Math.abs(move))
+    })
+    if(reach<.25&&!filtered.some(v=>Math.abs(v)*effect>.004))return
     // Only shade a rectangle around the head, leaving distant pixels untouched.
-    const rw=Math.ceil(1.5*Math.hypot(half*rx,Math.max(top/.72,bottom/.88)*ry))
-    const rh=Math.ceil(1.5*Math.hypot(half*ry,Math.max(top/.72,bottom/.88)*rx))
+    const rw=Math.ceil(Math.max(span*1.55,1.5*Math.hypot(half*rx,Math.max(top/.72,bottom/.88)*ry)))
+    const rh=Math.ceil(Math.max(span*1.65,1.5*Math.hypot(half*ry,Math.max(top/.72,bottom/.88)*rx)))
     const left=Math.max(0,Math.floor(x-rw)),upper=Math.max(0,Math.floor(y-rh))
     const width=Math.min(w,Math.ceil(x+rw))-left,height=Math.min(h,Math.ceil(y+rh))-upper
     if(width<=0||height<=0)return
@@ -252,12 +300,10 @@ function headPass(gl,compile){
     gl.uniform2f(uniforms.origin,x,y)
     gl.uniform2f(uniforms.rightAxis,rx,ry)
     gl.uniform3f(uniforms.extent,half,top,bottom)
-    gl.uniform4f(uniforms.widths,...filtered.subarray(0,4).map(v=>v*effect))
+    gl.uniform4fv(contourLoc,contour)
+    gl.uniform1f(turnLoc,turn)
+    gl.uniform4f(uniforms.widths,...filtered.subarray(0,4).map(v=>v*effect*(1-.68*turn)))
     gl.uniform2f(uniforms.heights,filtered[4]*effect,filtered[5]*effect)
-    const anchor=(a,b)=>{
-      const u=(p[a].x+p[b].x)*w*.5-x,v=(p[a].y+p[b].y)*h*.5-y
-      return [u*rx+v*ry,v*rx-u*ry]
-    }
     gl.uniform4f(uniforms.eyeCenters,...anchor(33,133),...anchor(362,263))
     gl.uniform4f(uniforms.lowerCenters,...anchor(168,2),...anchor(13,14))
     gl.uniform4f(uniforms.features,...filtered.subarray(6,10).map(v=>v*effect))
