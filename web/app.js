@@ -1,3 +1,4 @@
+import {foreground} from './foreground.js'
 import {renderer} from './mesh.js'
 import {generate} from './neural.js'
 const $=id=>document.getElementById(id)
@@ -150,7 +151,6 @@ function endFade(s){
 function drawSwap(s,live){
   const now=performance.now(),duration=Number($('fade').value)*1000
   const blend=$('blend').value/100,sharp=$('sharp').value/100
-  const glasses=$('glasses').checked
   if(!duration&&s.fade)endFade(s)
   // Finish the current mix before following a new selection. This bounds
   // rendering to two faces even when thumbnails are tapped rapidly.
@@ -166,14 +166,14 @@ function drawSwap(s,live){
   s.mesh??=renderer()
   const f=s.fade
   if(!f){
-    s.mesh.draw(ctx,s.current,live,blend,sharp,frame,glasses)
+    s.mesh.draw(ctx,s.current,live,blend,sharp,frame)
     return
   }
   // Both layers use the same fresh camera frame and landmark result.
   const t=Math.min(1,(now-f.start)/f.duration)
-  if(f.from&&t<1)f.mesh.draw(ctx,f.from,live,blend,sharp,frame,glasses)
+  if(f.from&&t<1)f.mesh.draw(ctx,f.from,live,blend,sharp,frame)
   f.ctx.drawImage(frame,0,0)
-  s.mesh.draw(f.ctx,s.current,live,blend,sharp,frame,glasses)
+  s.mesh.draw(f.ctx,s.current,live,blend,sharp,frame)
   ctx.globalAlpha=t*t*(3-2*t)
   ctx.drawImage(f.ctx.canvas,0,0)
   ctx.globalAlpha=1
@@ -349,7 +349,7 @@ function stop(reason){
   releaseVirtual()?.catch(()=>{})
   session=null
   if(recorder?.state==='recording')recorder.stop()
-  s?.worker?.close();s?.mesh?.close()
+  s?.foreground?.close();s?.worker?.close();s?.mesh?.close()
   s?.reader?.cancel().catch(()=>{})
   s?.stream?.getTracks().forEach(t=>t.stop())
   video.srcObject=null;out.hidden=video.hidden=true
@@ -474,10 +474,16 @@ async function processFrame(s,t,source=video){
       if(s.neural!==state||selected!==face||!enabled){next();return}
       ctx.drawImage(frame,0,0)
       s.mesh??=renderer()
-      s.mesh.draw(ctx,result,live,$('blend').value/100,$('sharp').value/100,frame,$('glasses').checked)
+      s.mesh.draw(ctx,result,live,$('blend').value/100,$('sharp').value/100,frame)
     }else{
       ctx.drawImage(frame,0,0)
       if(active)drawSwap(s,live)
+    }
+    if(active&&($('glasses').checked||$('hair').checked)){
+      s.foreground??=foreground(tracker())
+      s.foreground.draw(ctx,frame,live,$('glasses').checked,$('hair').checked)
+    }else if(s.foreground){
+      s.foreground.close();s.foreground=null
     }
     s.hasPreview=true
     $('tracking').textContent=neural?'NEURAL':active?'TRACKING':enabled?'NO FACE':'SWAP OFF'

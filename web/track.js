@@ -36,9 +36,25 @@ async function removeHair(image){
     }finally{result.close()}
   }finally{segmenter.close()}
 }
-onmessage=async ({data:{device,photo,image}})=>{
+onmessage=async ({data:{device,photo,image,hair}})=>{
   try{
-    if(device){
+    if(hair){
+      if(!model){
+        const {FilesetResolver,ImageSegmenter}=await import('/vendor/vision_bundle.mjs')
+        model=await ImageSegmenter.createFromOptions(await FilesetResolver.forVisionTasks('/vendor'),{
+          baseOptions:{modelAssetPath:'/vendor/hair.task',delegate:'CPU'},
+          runningMode:'IMAGE',outputConfidenceMasks:true,outputCategoryMask:false
+        })
+      }
+      const result=model.segment(image)
+      try{
+        const mask=result.confidenceMasks.at(-1)
+        const scores=mask.getAsFloat32Array()
+        const alpha=new Uint8ClampedArray(scores.length)
+        for(let i=0;i<scores.length;i++)alpha[i]=(scores[i]-.16)*470
+        postMessage({alpha,width:mask.width,height:mask.height},[alpha.buffer])
+      }finally{result.close()}
+    }else if(device){
       const {FaceLandmarker,FilesetResolver}=await import('/vendor/vision_bundle.mjs')
       files=await FilesetResolver.forVisionTasks('/vendor')
       const options={baseOptions:{modelAssetPath:'/vendor/face.task',delegate:device},

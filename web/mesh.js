@@ -359,9 +359,6 @@ export function renderer(){
     in float a,zone;
     uniform sampler2D face;
     uniform sampler2D lighting;
-    uniform sampler2D glasses;
-    uniform vec4 eyeAxis;
-    uniform vec2 frameSize;
     uniform float skinMatch,blurLevel;
     uniform bool neural;
     uniform float detail;
@@ -422,19 +419,6 @@ export function renderer(){
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
       c=(c-.5)*contrast+.5;
       float alpha=smoothstep(0.,1.,a)*photo.a*keep;
-      if(eyeAxis.z!=0. || eyeAxis.w!=0.){
-        // Work in units of the distance between the outer eye corners.
-        vec2 delta=(screenUV-eyeAxis.xy)*frameSize;
-        vec2 q=vec2(dot(delta,eyeAxis.zw),dot(delta,vec2(-eyeAxis.w,eyeAxis.z)));
-        vec2 uv=q/vec2(2.,1.)+.5;
-        float band=1.-smoothstep(.22,.34,abs(q.y-.025));
-        // Keep the swapped eyelids and brows. Reveal narrow dark rims,
-        // clear plastic highlights and the bridge against nearby skin.
-        float rim=smoothstep(.065,.15,length(vec2((abs(q.x)-.32)*.7,q.y)));
-        float broad=dot(textureLod(glasses,uv,3.5).rgb,Y);
-        float line=abs(dot(textureLod(glasses,uv,0.).rgb,Y)-broad);
-        alpha*=1.-band*rim*mix(.22,1.,smoothstep(.018,.095,line));
-      }
       color=vec4(clamp(c,0.,1.)*alpha,alpha);
     }`)
   gl.linkProgram(program)
@@ -472,16 +456,6 @@ export function renderer(){
   for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   gl.uniform1i(gl.getUniformLocation(program,'lighting'),2)
-  const crop=document.createElement('canvas')
-  crop.width=384;crop.height=192
-  const cropCtx=crop.getContext('2d',{alpha:false})
-  const eyeAxis=gl.getUniformLocation(program,'eyeAxis')
-  const frameSize=gl.getUniformLocation(program,'frameSize')
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
-  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
-  gl.uniform1i(gl.getUniformLocation(program,'glasses'),3)
   gl.activeTexture(gl.TEXTURE0)
   let lastSample=-Infinity,offset=new Float32Array(6)
   const coords=new Float32Array(468*3)
@@ -495,26 +469,9 @@ export function renderer(){
   let current,skin,wasNeural
   const reshape=headPass(gl,shader)
   return {
-    draw(ctx,face,live,blend,sharp,frame,glasses=false){
+    draw(ctx,face,live,blend,sharp,frame){
       if(gl.isContextLost())throw Error('Graphics context lost. Restart the camera.')
       gl.useProgram(program)
-      if(glasses){
-        const {width:w,height:h}=frame,l=live[33],r=live[263]
-        const x=(l.x+r.x)/2,y=(l.y+r.y)/2,dx=(r.x-l.x)*w,dy=(r.y-l.y)*h
-        const d2=Math.max(1,dx*dx+dy*dy)
-        gl.uniform4f(eyeAxis,x,y,dx/d2,dy/d2)
-        gl.uniform2f(frameSize,w,h)
-        cropCtx.resetTransform()
-        cropCtx.clearRect(0,0,384,192)
-        cropCtx.translate(192,96)
-        cropCtx.transform(dx,-dy,dy,dx,0,0)
-        cropCtx.scale(192/d2,192/d2)
-        cropCtx.drawImage(frame,-x*w,-y*h)
-        gl.activeTexture(gl.TEXTURE3)
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,crop)
-        gl.generateMipmap(gl.TEXTURE_2D)
-        gl.activeTexture(gl.TEXTURE0)
-      }else gl.uniform4f(eyeAxis,0,0,0,0)
       const neural=!!face.transform
       gl.uniform1i(neuralMode,neural?1:0)
       const identity=face.portrait??face

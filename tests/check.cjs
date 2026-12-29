@@ -146,13 +146,44 @@ async function check(browser){
      camera.getContext('2d').putImageData(base,0,0)
      const liveCtx=camera.getContext('2d')
      const bx=Math.round((p[33].x+p[263].x)*256),by=Math.round((p[33].y+p[263].y)*256)
+     const {foreground}=await import('/foreground.js')
+     const hairWorker=new Worker('/track.js')
+     let finish
+     const ready=new Promise(resolve=>finish=resolve)
+     const layer=foreground({
+       run:data=>new Promise((resolve,reject)=>{
+         hairWorker.onmessage=({data})=>{
+           if(data.error)reject(Error(data.error))
+           else resolve(data)
+           finish(data)
+         }
+         hairWorker.postMessage(data,[data.image])
+       }),
+       close:()=>hairWorker.terminate()
+     })
+     if(layer.draw(g,camera,p,true,true)?.glasses)throw Error('False glasses detection')
+     const segmentation=await ready
+     if(!segmentation.alpha?.some(a=>a>150))throw Error('Missing live hair mask')
+     g.fillStyle='lime';g.fillRect(0,0,512,512)
+     if(!layer.draw(g,camera,p,false,true)?.hair)throw Error('Live hair mask expired')
+     const restored=g.getImageData(0,0,512,512).data
+     if(!restored.some((v,i)=>i%4===0&&v>12))throw Error('Hair not restored')
+     const span=Math.abs(p[263].x-p[33].x)*512
+     liveCtx.strokeStyle='black';liveCtx.lineWidth=span*.018
+     for(const side of [-1,1]){
+       liveCtx.beginPath()
+       liveCtx.ellipse(bx+side*span*.31,by,span*.26,span*.21,0,0,2*Math.PI)
+       liveCtx.stroke()
+     }
      const bridge=[false,true].map(enabled=>{
        liveCtx.fillStyle='black'
-       liveCtx.fillRect(bx-10,by-2,20,4)
+       liveCtx.fillRect(bx-12,by-3,24,6)
        g.drawImage(camera,0,0)
-       mesh.draw(g,face,p,1,0,camera,enabled)
+       mesh.draw(g,face,p,1,0,camera)
+       layer.draw(g,camera,p,enabled,false)
        return g.getImageData(bx,by,1,1).data[0]
      })
+     layer.close()
      liveCtx.putImageData(base,0,0)
      g.putImageData(base,0,0)
      const cx=Math.round(p[280].x*512),cy=Math.round(p[280].y*512)
@@ -279,6 +310,8 @@ async function check(browser){
  if(process.argv.includes('--neural')){
    await page.selectOption('#mode','neural')
    await page.check('#glasses')
+   const output=await page.context().newPage()
+   await output.goto(url+await page.getAttribute('a[href="/obs"]','href'))
    let encodes=0,swaps=0
    page.on('response',r=>{
      if(r.ok()&&r.url().endsWith('/neural/encode'))encodes++
@@ -291,6 +324,8 @@ async function check(browser){
    console.log({encodes,swaps,fps:await text('rate')})
    assert.equal(encodes,1)
    assert(swaps>1)
+   await output.waitForFunction(()=>document.querySelector('canvas').width===1280)
+   await output.close()
    assert.deepEqual(network,[])
    await page.locator('#result canvas').screenshot({path:__dirname+'/neural.png'})
    await page.selectOption('#mode','mesh')
