@@ -1,5 +1,10 @@
 # Facet · Real-Time Face Swap Studio
 
+> [!WARNING]
+> **DO NOT USE FACET FOR ILLEGAL ACTIVITIES.**
+>
+> Never use Facet to commit fraud, impersonate someone to deceive others, harass people, create nonconsensual intimate content, or bypass identity checks. Get permission from anyone whose face you use and disclose the effect when sharing or streaming.
+
 Turn a single portrait into a live face effect. Facet tracks one face in your camera feed, matches the photo to your lighting, and keeps your blinks and mouth movements visible. Save a picture, record a clip, or send the result to OBS and video calls.
 
 [Windows setup](#windows-setup) · [Android setup](#android-setup) · [Using Facet](#using-facet) · [OBS and video calls](#obs-and-video-calls) · [Troubleshooting](#troubleshooting)
@@ -21,7 +26,7 @@ Turn a single portrait into a live face effect. Facet tracks one face in your ca
 
 You need **64-bit Python 3.13** with the Windows `py` launcher, Chrome or Edge with WebGL 2, and a webcam or DroidCam. [OBS Studio](https://obsproject.com/download) is optional for streaming and virtual camera output.
 
-1. [Download the project ZIP](https://github.com/Jaiiloy/Real-Time-Face-Swap/archive/refs/heads/main.zip) and extract it. Alternatively, clone the project with Git.
+1. [Download the project ZIP](https://github.com/Jaiiloy/RealTimeFaceSwap/archive/refs/heads/main.zip) and extract it. Alternatively, clone the project with Git.
 2. Run **`setup.bat`** once while online. It creates a project-local Python environment, installs the pinned Windows packages and verifies the bundled model files.
 3. Run **`start.bat`**. Leave the terminal open. If the browser doesn't open, visit [http://127.0.0.1:8765](http://127.0.0.1:8765/).
 4. When finished, end any recording, select **Stop camera**, then run **`stop.bat`** to close the server.
@@ -30,8 +35,8 @@ You need **64-bit Python 3.13** with the Windows `py` launcher, Chrome or Edge w
 <summary>PowerShell installation with Git</summary>
 
 ```powershell
-git clone https://github.com/Jaiiloy/Real-Time-Face-Swap.git
-Set-Location Real-Time-Face-Swap
+git clone https://github.com/Jaiiloy/RealTimeFaceSwap.git
+Set-Location RealTimeFaceSwap
 .\setup.bat
 .\start.bat
 ```
@@ -44,7 +49,7 @@ To update an existing checkout, stop the server, run `git pull --ff-only`, repea
 
 Use the hosted version in Chrome on Android. No APK or Python installation is needed on the phone.
 
-1. If you already have a Facet deployment, open its **HTTPS URL** on your phone. Otherwise, [import the GitHub repository into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJaiiloy%2FReal-Time-Face-Swap). Use the repository root, choose **Other** and keep the build overrides off. After deploying, open the resulting HTTPS link.
+1. If you already have a Facet deployment, open its **HTTPS URL** on your phone. Otherwise, [import the GitHub repository into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJaiiloy%2FRealTimeFaceSwap). Use the repository root, choose **Other** and keep the build overrides off. After deploying, open the resulting HTTPS link.
 2. In **Faces**, confirm permission and tap **Add photo**. Pick a clear portrait from your gallery.
 3. Tap **Start camera** and allow camera access. The hosted phone layout starts at **480 × 600**, **24 FPS**, with a preference for the front camera. The circular arrows switch cameras on supported phones.
 4. Tap **Original** or **Face swap** to compare. Use **Adjust** for blending and head shape, **Color** for skin tone, or **Camera** for resolution, format and processing. Stop the camera before changing capture settings.
@@ -114,6 +119,17 @@ For **Facebook Live**, open [Live Producer](https://www.facebook.com/live/produc
 | No virtual camera button | Use the Windows local server, select Wide and run setup after updating. The hosted build offers window capture. |
 | Blank OBS source | Keep the studio open and running. Check the URL and refresh the OBS source. Use only one dashboard tab per local server. |
 | Photo rejected | Try one well-lit face without heavy occlusion. Copy the image itself if pasting. |
+
+## Languages used
+
+| Language | What it does in Facet |
+| --- | --- |
+| JavaScript | Handles camera capture, photo uploads, face tracking, recording and browser tests. |
+| Python | Runs the local server, sends frames to OBS Virtual Camera and builds the hosted site. |
+| HTML | Defines the dashboard and clean output page. |
+| CSS | Styles the interface and adapts it to desktop and phone screens. |
+| GLSL ES | Runs WebGL 2 shaders for face shape, skin tone and blending. |
+| Windows Batch | Runs the setup, start and stop scripts on Windows. |
 
 ## How it works and privacy
 
