@@ -128,13 +128,30 @@ class Handler(BaseHTTPRequestHandler):
         if self.allowed() and self.path == '/stop' and self.headers.get('X-Key') == secret:
             self.reply()
             return self.server.shutdown()
-        if not (self.allowed() and self.path in ('/frame','/virtual/start','/virtual/stop') and self.headers.get('Origin') == URL and self.headers.get('X-Studio') == 'publish'):
+        neural = self.path in ('/neural/encode', '/neural/swap')
+        if not (self.allowed() and (neural or self.path in ('/frame','/virtual/start','/virtual/stop')) and self.headers.get('Origin') == URL and self.headers.get('X-Studio') == 'publish'):
             self.close_connection = True
             return self.reply(code=403)
         size = self.headers.get('Content-Length','')
         if not size.isdecimal() or len(size)>7 or int(size)>4000000:
             self.close_connection = True
             return self.reply(code=413)
+        if neural:
+            encode = self.path == '/neural/encode'
+            expected = 112*112*4 if encode else 128*128*4+2048
+            if int(size) != expected:
+                self.close_connection = True
+                return self.reply(code=400)
+            data = self.rfile.read(expected)
+            if len(data) != expected:
+                return self.reply(code=400)
+            try:
+                from neural import infer
+                result = infer(data, encode)
+            except Exception as exc:
+                print('Neural inference failed:', type(exc).__name__)
+                return self.reply(b'Run setup-neural.bat and restart Facet.', code=503)
+            return self.reply(result, 'application/octet-stream')
         data = self.rfile.read(int(size))
         token = self.headers.get('X-Camera','')
         if self.path.startswith('/virtual/'):

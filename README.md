@@ -45,6 +45,16 @@ To update an existing checkout, stop the server, run `git pull --ff-only`, repea
 
 </details>
 
+### Optional neural swap on Windows
+
+1. After normal setup, run **`setup-neural.bat`** once. It installs ONNX Runtime with DirectML and downloads about 843 MB from the official InsightFace release. Facet verifies both files with SHA-256 at setup and on first use.
+2. Restart Facet, choose **Swap controls → Swap engine → Neural**, add a permitted photo and start the camera. The first frame takes longer while the models load. Turn on **Keep my glasses visible** if your frames fade.
+3. Start at 480p and 15 FPS. Choose **Fast · Mesh** for smoother motion if neural inference is slow. DirectML uses the default GPU when available. The camera processor setting controls landmark detection separately.
+
+The browser sends aligned face crops and an identity vector to the local Python server on 127.0.0.1. Facet keeps them in memory. No cloud inference is required. Android and Vercel use the mesh engine only.
+
+The [InsightFace model terms](https://github.com/deepinsight/insightface#license) restrict the pretrained models to non-commercial research unless separately licensed. Obtain permission for other uses, including public entertainment streams.
+
 ## Android setup
 
 Use the hosted version in Chrome on Android. No APK or Python installation is needed on the phone.

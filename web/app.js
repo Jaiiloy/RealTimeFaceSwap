@@ -1,4 +1,5 @@
 import {renderer} from './mesh.js'
+import {generate} from './neural.js'
 const $=id=>document.getElementById(id)
 const video=document.querySelector('video'), out=document.querySelector('canvas')
 const ctx=out.getContext('2d',{alpha:false}), frame=document.createElement('canvas')
@@ -8,6 +9,8 @@ const faces=[]
 const phone=matchMedia('(max-width: 760px)')
 const views=document.querySelector('.views'),settings=document.querySelector('.settings')
 const hosted=document.documentElement.hasAttribute('data-hosted')
+if(hosted)$('modeLabel').remove()
+else $('mode').onchange=()=>{if(session)endFade(session)}
 let facing='user'
 if(phone.matches){
   $('size').value='480';$('fps').value='24'
@@ -139,6 +142,7 @@ function tracker(){
   }
 }
 function endFade(s){
+  s.neural=null
   s.fade?.mesh?.close()
   s.fade=null
   s.current=null
@@ -146,6 +150,7 @@ function endFade(s){
 function drawSwap(s,live){
   const now=performance.now(),duration=Number($('fade').value)*1000
   const blend=$('blend').value/100,sharp=$('sharp').value/100
+  const glasses=$('glasses').checked
   if(!duration&&s.fade)endFade(s)
   // Finish the current mix before following a new selection. This bounds
   // rendering to two faces even when thumbnails are tapped rapidly.
@@ -161,14 +166,14 @@ function drawSwap(s,live){
   s.mesh??=renderer()
   const f=s.fade
   if(!f){
-    s.mesh.draw(ctx,s.current,live,blend,sharp,frame)
+    s.mesh.draw(ctx,s.current,live,blend,sharp,frame,glasses)
     return
   }
   // Both layers use the same fresh camera frame and landmark result.
   const t=Math.min(1,(now-f.start)/f.duration)
-  if(f.from&&t<1)f.mesh.draw(ctx,f.from,live,blend,sharp,frame)
+  if(f.from&&t<1)f.mesh.draw(ctx,f.from,live,blend,sharp,frame,glasses)
   f.ctx.drawImage(frame,0,0)
-  s.mesh.draw(f.ctx,s.current,live,blend,sharp,frame)
+  s.mesh.draw(f.ctx,s.current,live,blend,sharp,frame,glasses)
   ctx.globalAlpha=t*t*(3-2*t)
   ctx.drawImage(f.ctx.canvas,0,0)
   ctx.globalAlpha=1
@@ -459,11 +464,23 @@ async function processFrame(s,t,source=video){
       }
     }
     if(s!==session)return
-    ctx.drawImage(frame,0,0)
     const active=live&&enabled&&selected
-    if(active)drawSwap(s,live)
+    const neural=active&&!hosted&&$('mode').value==='neural'
+    if(neural){
+      if(!s.neural)$('tracking').textContent='LOADING MODEL'
+      const state=s.neural??={},face=selected
+      const result=await generate(state,face,frame,live,Number($('fade').value)*1000)
+      if(s!==session)return
+      if(s.neural!==state||selected!==face||!enabled){next();return}
+      ctx.drawImage(frame,0,0)
+      s.mesh??=renderer()
+      s.mesh.draw(ctx,result,live,$('blend').value/100,$('sharp').value/100,frame,$('glasses').checked)
+    }else{
+      ctx.drawImage(frame,0,0)
+      if(active)drawSwap(s,live)
+    }
     s.hasPreview=true
-    $('tracking').textContent=active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
+    $('tracking').textContent=neural?'NEURAL':active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
     $('tracking').classList.toggle('live',!!active)
     if(out.hidden){out.hidden=false;controls(true,true)}
     if((hosted?outputWindow&&!outputWindow.closed:viewer||virtualToken)&&!publishing){
@@ -534,7 +551,10 @@ async function status(){
     if(!online){online=true;if($('error').textContent.startsWith('Local server offline'))message()}
   }catch{
     online=false;viewer=false
-    stop('Local server offline. Run start.bat to reconnect.')
+    // ONNX session creation can temporarily block Python's HTTP thread.
+    // The pending inference has its own deadline and reports load failures.
+    if(!session?.neural||$('tracking').textContent!=='LOADING MODEL')
+      stop('Local server offline. Run start.bat to reconnect.')
   }
   setTimeout(status,1000)
 }

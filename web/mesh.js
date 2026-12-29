@@ -357,6 +357,9 @@ export function renderer(){
     in float a,zone;
     uniform sampler2D face;
     uniform sampler2D lighting;
+    uniform sampler2D glasses;
+    uniform vec4 eyeAxis;
+    uniform vec2 frameSize;
     uniform float skinMatch,blurLevel;
     uniform float detail;
     uniform vec3 correction,manual,center,adaptive;
@@ -382,6 +385,7 @@ export function renderer(){
       float mid=smoothstep(0.,.18,luma)*(1.-smoothstep(.82,1.,luma));
       c+=adjust*mid;
       float keep=1.;
+      const vec3 Y=vec3(.2126,.7152,.0722);
       if(skinMatch>0.){
         // Match broad camera lighting while retaining fine source details.
         vec4 base=textureLod(face,v,blurLevel);
@@ -389,20 +393,37 @@ export function renderer(){
         vec3 camera=textureLod(lighting,screenUV,2.5).rgb;
         vec3 residual=camera-(source+adjust*mid);
         float skin=1.-smoothstep(.16,.38,length(source-center));
-        c+=clamp(residual,vec3(-.16),vec3(.16))*skinMatch*skin*mid*base.a*.78;
-        // A dark photo edge can fall outside the source skin-color range.
-        // Reveal the actual live skin instead of lifting black pixels to gray.
+        // Match color more strongly than luminance. The source's light and
+        // shade carry the contours of the cheeks, nose and eye sockets.
+        vec3 bounded=clamp(residual,vec3(-.16),vec3(.16));
+        float lightDelta=dot(bounded,Y);
+        c+=(bounded*.80-lightDelta*.49)*skinMatch*skin*mid*base.a;
+        // Only reject extreme source shadows. Test the original texture too:
+        // a large exposure correction must not punch holes in normal skin.
         vec3 local=textureLod(lighting,screenUV,0.).rgb;
-        const vec3 Y=vec3(.2126,.7152,.0722);
         float liveY=dot(local,Y);
         float deficit=(liveY-dot(c,Y))/max(.18,liveY);
-        float mismatch=smoothstep(.08,.43,deficit)*smoothstep(.04,.82,zone)*skinMatch;
-        keep=1.-mismatch;
+        float relative=luma/max(.08,dot(center,Y));
+        float extreme=1.-smoothstep(.24,.62,relative);
+        keep=1.-extreme*smoothstep(.34,.76,deficit)*smoothstep(.04,.82,zone)*skinMatch;
       }
       c+=manual*mid;
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
       c=(c-.5)*contrast+.5;
       float alpha=smoothstep(0.,1.,a)*photo.a*keep;
+      if(eyeAxis.z!=0. || eyeAxis.w!=0.){
+        // Work in units of the distance between the outer eye corners.
+        vec2 delta=(screenUV-eyeAxis.xy)*frameSize;
+        vec2 q=vec2(dot(delta,eyeAxis.zw),dot(delta,vec2(-eyeAxis.w,eyeAxis.z)));
+        vec2 uv=q/vec2(2.,1.)+.5;
+        float band=1.-smoothstep(.22,.34,abs(q.y-.025));
+        // Keep the swapped eyelids and brows. Reveal narrow dark rims,
+        // clear plastic highlights and the bridge against nearby skin.
+        float rim=smoothstep(.065,.15,length(vec2((abs(q.x)-.32)*.7,q.y)));
+        float broad=dot(textureLod(glasses,uv,3.5).rgb,Y);
+        float line=abs(dot(textureLod(glasses,uv,0.).rgb,Y)-broad);
+        alpha*=1.-band*rim*mix(.22,1.,smoothstep(.018,.095,line));
+      }
       color=vec4(clamp(c,0.,1.)*alpha,alpha);
     }`)
   gl.linkProgram(program)
@@ -439,6 +460,16 @@ export function renderer(){
   for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
   gl.uniform1i(gl.getUniformLocation(program,'lighting'),2)
+  const crop=document.createElement('canvas')
+  crop.width=384;crop.height=192
+  const cropCtx=crop.getContext('2d',{alpha:false})
+  const eyeAxis=gl.getUniformLocation(program,'eyeAxis')
+  const frameSize=gl.getUniformLocation(program,'frameSize')
+  gl.activeTexture(gl.TEXTURE3)
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+  gl.uniform1i(gl.getUniformLocation(program,'glasses'),3)
   gl.activeTexture(gl.TEXTURE0)
   let lastSample=-Infinity,offset=new Float32Array(6)
   const coords=new Float32Array(468*3)
@@ -452,9 +483,26 @@ export function renderer(){
   let current
   const reshape=headPass(gl,shader)
   return {
-    draw(ctx,face,live,blend,sharp,frame){
+    draw(ctx,face,live,blend,sharp,frame,glasses=false){
       if(gl.isContextLost())throw Error('Graphics context lost. Restart the camera.')
       gl.useProgram(program)
+      if(glasses){
+        const {width:w,height:h}=frame,l=live[33],r=live[263]
+        const x=(l.x+r.x)/2,y=(l.y+r.y)/2,dx=(r.x-l.x)*w,dy=(r.y-l.y)*h
+        const d2=Math.max(1,dx*dx+dy*dy)
+        gl.uniform4f(eyeAxis,x,y,dx/d2,dy/d2)
+        gl.uniform2f(frameSize,w,h)
+        cropCtx.resetTransform()
+        cropCtx.clearRect(0,0,384,192)
+        cropCtx.translate(192,96)
+        cropCtx.transform(dx,-dy,dy,dx,0,0)
+        cropCtx.scale(192/d2,192/d2)
+        cropCtx.drawImage(frame,-x*w,-y*h)
+        gl.activeTexture(gl.TEXTURE3)
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,crop)
+        gl.generateMipmap(gl.TEXTURE_2D)
+        gl.activeTexture(gl.TEXTURE0)
+      }else gl.uniform4f(eyeAxis,0,0,0,0)
       if(current!==face){
         source(points(face.points,2))
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,face.image)
@@ -515,7 +563,7 @@ export function renderer(){
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
       gl.drawElements(gl.TRIANGLES,triangles.length,gl.UNSIGNED_SHORT,0)
       ctx.globalAlpha=blend;ctx.drawImage(canvas,0,0);ctx.globalAlpha=1
-      reshape(ctx,face,live,face.shape*Math.min(1,blend*2),now)
+      reshape(ctx,face.portrait??face,live,face.shape*Math.min(1,blend*2),now)
     },
     close(){current=null;gl.getExtension('WEBGL_lose_context')?.loseContext()}
   }

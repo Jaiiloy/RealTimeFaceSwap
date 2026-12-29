@@ -33,11 +33,13 @@
 <button id="drop"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg><span><strong id="uploadText">Add photo</strong><span class="desktop">, drop or paste</span><small>JPG, PNG or WebP · 10 MB max</small></span></button>
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden><div id="gallery" aria-label="Uploaded faces"></div></article>
 <article id="adjust"><div class="row"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9M11 5h4v4h-4zM7 15h4v4H7z"/></svg>Swap controls</h2><button class="push" id="toggle" disabled>Enable swap</button></div>
+<label id="modeLabel">Swap engine<select id="mode"><option value="mesh">Fast · Mesh</option><option value="neural">Neural · Local GPU / CPU</option></select></label>
 <label>Face blend <output>90%</output><input id="blend" type="range" value="90"></label>
 <label>Switch duration <output>2.5 s</output><input id="fade" type="range" min="0" max="5" step="0.5" value="2.5"></label>
 <label>Head shape <output>100%</output><input id="shape" type="range" value="100" aria-describedby="shapeHelp"></label>
 <small id="shapeHelp">Match the photo's outline, eyes, nose and lips. Lower for more of your own proportions.</small>
 <label>Enhance detail <output>0%</output><input id="sharp" type="range" value="0"></label>
+<label class="consent"><input type="checkbox" id="glasses"> Keep my glasses visible</label>
 </article>
 <article id="camera"><div class="row"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h13v12H3z M16 10l5-3v10l-5-3"/></svg>Camera</h2></div>
 <label>Video input<select id="device"><option value="">Default camera</option></select></label>

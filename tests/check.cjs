@@ -144,6 +144,16 @@ async function check(browser){
      const camera=document.createElement('canvas')
      camera.width=camera.height=512
      camera.getContext('2d').putImageData(base,0,0)
+     const liveCtx=camera.getContext('2d')
+     const bx=Math.round((p[33].x+p[263].x)*256),by=Math.round((p[33].y+p[263].y)*256)
+     const bridge=[false,true].map(enabled=>{
+       liveCtx.fillStyle='black'
+       liveCtx.fillRect(bx-10,by-2,20,4)
+       g.drawImage(camera,0,0)
+       mesh.draw(g,face,p,1,0,camera,enabled)
+       return g.getImageData(bx,by,1,1).data[0]
+     })
+     liveCtx.putImageData(base,0,0)
      g.putImageData(base,0,0)
      const cx=Math.round(p[280].x*512),cy=Math.round(p[280].y*512)
      g.fillStyle='rgba(0,0,0,.9)';g.fillRect(cx-12,cy-32,24,64)
@@ -162,6 +172,24 @@ async function check(browser){
      }
      const stripe=[stripeError(0),stripeError(1)]
      striped.image.close()
+     // A normal cheek contour must remain visible with automatic matching on.
+     g.putImageData(base,0,0)
+     g.fillStyle='rgba(0,0,0,.4)';g.fillRect(cx-12,cy-32,24,64)
+     const contourFace={...striped,image:await createImageBitmap(c),skin:null}
+     const contourError=match=>{
+       contourFace.tone.match=match
+       g.putImageData(base,0,0)
+       mesh.draw(g,contourFace,p,1,0,camera)
+       const region=g.getImageData(cx-6,cy-10,12,20).data
+       let sum=0
+       for(let i=0;i<240;i++){
+         const j=(cy-10+Math.floor(i/12))*512+cx-6+i%12
+         sum+=ref[j*4]-region[4*i]
+       }
+       return sum/240
+     }
+     const contour=[contourError(0),contourError(1)]
+     contourFace.image.close()
      mesh.close();dummy.image.close();cutout.close()
      let jaw=0,background=0,disabled=0,eye=0
      for(let y=0;y<512;y++)for(let x=0;x<512;x++){
@@ -185,7 +213,7 @@ async function check(browser){
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {stripe,profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     return {bridge,stripe,contour,profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
@@ -196,6 +224,8 @@ async function check(browser){
    assert(stats.jaw>1500&&stats.background===0&&stats.disabled===0&&stats.eye===0)
    assert(stats.features.every(count=>count>50))
    assert(stats.stripe[0]>50&&stats.stripe[1]<stats.stripe[0]*.25)
+   assert(stats.bridge[0]>50&&stats.bridge[1]<stats.bridge[0]*.2)
+   assert(stats.contour[0]>30&&stats.contour[1]>stats.contour[0]*.5)
    assert(stats.profileShifts.every((n,i)=>i<2?n< -2:n>2))
    assert(stats.chinShifts.every((n,i)=>i<2?n< -1:n>1))
    assert(stats.turns.every(t=>t.coverage>100))
@@ -226,6 +256,28 @@ async function check(browser){
  await paste(true)
  await page.waitForSelector('#gallery button[aria-pressed=true]')
  assert.equal(await text('toggle'),'Disable swap')
+ if(process.argv.includes('--neural')){
+   await page.selectOption('#mode','neural')
+   await page.check('#glasses')
+   let encodes=0,swaps=0
+   page.on('response',r=>{
+     if(r.ok()&&r.url().endsWith('/neural/encode'))encodes++
+     if(r.ok()&&r.url().endsWith('/neural/swap'))swaps++
+   })
+   await click('start')
+   await page.waitForFunction(()=>document.querySelector('#tracking').textContent==='NEURAL'||document.querySelector('#error').offsetHeight,null,{timeout:90000})
+   assert.equal(await text('tracking'),'NEURAL',await text('error'))
+   await page.waitForTimeout(2400)
+   console.log({encodes,swaps,fps:await text('rate')})
+   assert.equal(encodes,1)
+   assert(swaps>1)
+   assert.deepEqual(network,[])
+   await page.locator('#result canvas').screenshot({path:__dirname+'/neural.png'})
+   await page.selectOption('#mode','mesh')
+   await page.waitForFunction(()=>document.querySelector('#tracking').textContent==='TRACKING')
+   await click('stop')
+   return
+ }
  if(process.argv.includes('--tone')){
    await page.evaluate(()=>window.still=true)
    const dark=await page.evaluate(()=>{
