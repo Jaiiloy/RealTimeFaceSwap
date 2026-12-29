@@ -22,7 +22,7 @@ function crop(image,points,size){
   ctx.drawImage(image,0,0)
   const pixels=ctx.getImageData(0,0,size,size)
   const uv=points.map(p=>({x:(a*p.x*w-b*p.y*h+e)/size,y:(b*p.x*w+a*p.y*h+f)/size,z:p.z}))
-  return {pixels,uv}
+  return {pixels,uv,transform:[a,b,-b,a,e,f]}
 }
 
 async function request(path,body,length){
@@ -51,7 +51,7 @@ export async function generate(state,face,frame,live,duration){
   const mix=t*t*(3-2*t)
   state.current=t===1?vector:vector.map((x,i)=>state.from[i]*(1-mix)+x*mix)
   if(t===1)state.from=null
-  const {pixels,uv}=crop(frame,live,128)
+  const {pixels,uv,transform}=crop(frame,live,128)
   const body=new Uint8Array(128*128*4+2048)
   body.set(pixels.data)
   body.set(new Uint8Array(state.current.buffer),pixels.data.length)
@@ -63,5 +63,5 @@ export async function generate(state,face,frame,live,duration){
   }
   const image=new OffscreenCanvas(128,128)
   image.getContext('2d').putImageData(new ImageData(data,128,128),0,0)
-  return {image,points:uv,portrait:face,tone:face.tone,shape:face.shape}
+  return {image,points:uv,transform,portrait:face,tone:face.tone,shape:face.shape}
 }

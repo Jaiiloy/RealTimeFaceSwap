@@ -80,7 +80,7 @@ for(const zone of [...eyes,lips,brows]){
 }
 for(const i of [1,2,4,5,19,45,48,64,94,97,98,115,220,275,278,294,326,327,344,440])skinZone[i]=0
 const expression=new Float32Array(468)
-export function expressionMask(p,w,h){
+export function expressionMask(p,w,h,neural=false){
   expression.set(weights)
   const dist=(a,b)=>Math.hypot((p[a].x-p[b].x)*w,(p[a].y-p[b].y)*h)
   const ratio=(a,b,l,r)=>dist(a,b)/Math.max(1,dist(l,r))
@@ -94,10 +94,12 @@ export function expressionMask(p,w,h){
   const openings=[ratio(159,145,33,133),ratio(386,374,362,263)]
   openings.forEach((gap,i)=>{
     const blink=limit((.27-gap)/.19)
-    fade(eyes[i],[0,.64-.62*blink,.96-.46*blink])
+    // The generated crop already follows the live pose. Keep more of its
+    // lid shape when open while exposing the real lashes during blinks.
+    fade(eyes[i],neural?[0,.86-.76*blink,1-.25*blink]:[0,.64-.62*blink,.96-.46*blink])
   })
   const speaking=limit(ratio(13,14,61,291)/.23)
-  fade(lips,[.62-.37*speaking,.88-.24*speaking,.99-.08*speaking])
+  fade(lips,neural?[.91-.27*speaking,.98-.12*speaking,1]:[.62-.37*speaking,.88-.24*speaking,.99-.08*speaking])
   return expression
 }
 
@@ -361,6 +363,7 @@ export function renderer(){
     uniform vec4 eyeAxis;
     uniform vec2 frameSize;
     uniform float skinMatch,blurLevel;
+    uniform bool neural;
     uniform float detail;
     uniform vec3 correction,manual,center,adaptive;
     uniform vec4 cheekAxis;
@@ -390,7 +393,8 @@ export function renderer(){
         // Match broad camera lighting while retaining fine source details.
         vec4 base=textureLod(face,v,blurLevel);
         vec3 source=base.rgb/max(base.a,.001);
-        vec3 camera=textureLod(lighting,screenUV,2.5).rgb;
+        vec2 lightUV=neural?v:screenUV;
+        vec3 camera=textureLod(lighting,lightUV,neural?4.0:2.5).rgb;
         vec3 residual=camera-(source+adjust*mid);
         float skin=1.-smoothstep(.16,.38,length(source-center));
         // Match color more strongly than luminance. The source's light and
@@ -400,12 +404,19 @@ export function renderer(){
         c+=(bounded*.80-lightDelta*.49)*skinMatch*skin*mid*base.a;
         // Only reject extreme source shadows. Test the original texture too:
         // a large exposure correction must not punch holes in normal skin.
-        vec3 local=textureLod(lighting,screenUV,0.).rgb;
+        vec3 local=textureLod(lighting,lightUV,0.).rgb;
         float liveY=dot(local,Y);
         float deficit=(liveY-dot(c,Y))/max(.18,liveY);
         float relative=luma/max(.08,dot(center,Y));
         float extreme=1.-smoothstep(.24,.62,relative);
         keep=1.-extreme*smoothstep(.34,.76,deficit)*smoothstep(.04,.82,zone)*skinMatch;
+        if(neural){
+          // Add only fine luminance detail from this frame. Suppress strong
+          // edges so live brows, beard outlines and glasses don't double.
+          float fine=liveY-dot(textureLod(lighting,v,1.6).rgb,Y);
+          float textureWeight=smoothstep(.003,.015,abs(fine))*(1.-smoothstep(.055,.14,abs(fine)));
+          c+=fine*textureWeight*zone*mid*skinMatch*.72;
+        }
       }
       c+=manual*mid;
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
@@ -454,6 +465,7 @@ export function renderer(){
   const light=document.createElement('canvas')
   const lightCtx=light.getContext('2d',{alpha:false})
   const lightStrength=gl.getUniformLocation(program,'skinMatch')
+  const neuralMode=gl.getUniformLocation(program,'neural')
   const blur=gl.getUniformLocation(program,'blurLevel')
   gl.activeTexture(gl.TEXTURE2)
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
@@ -480,7 +492,7 @@ export function renderer(){
     }
     return coords.subarray(0,468*stride)
   }
-  let current
+  let current,skin,wasNeural
   const reshape=headPass(gl,shader)
   return {
     draw(ctx,face,live,blend,sharp,frame,glasses=false){
@@ -503,13 +515,21 @@ export function renderer(){
         gl.generateMipmap(gl.TEXTURE_2D)
         gl.activeTexture(gl.TEXTURE0)
       }else gl.uniform4f(eyeAxis,0,0,0,0)
-      if(current!==face){
+      const neural=!!face.transform
+      gl.uniform1i(neuralMode,neural?1:0)
+      const identity=face.portrait??face
+      const changed=current!==identity||wasNeural!==neural
+      if(changed){
+        current=identity
+        wasNeural=neural
+        lastSample=-Infinity;offset.fill(0)
+        skin=null
+      }
+      if(neural||changed){
         source(points(face.points,2))
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,face.image)
         gl.generateMipmap(gl.TEXTURE_2D)
         gl.uniform1f(blur,Math.max(0,Math.log2(Math.abs(face.points[454].x-face.points[234].x)*face.image.width/13)))
-        current=face
-        lastSample=-Infinity;offset.fill(0)
         // Project texture coordinates along the cheek line so shading follows rotation.
         const l=face.points[50],r=face.points[280]
         const dx=r.x-l.x,dy=r.y-l.y,scale=2/Math.max(.0001,dx*dx+dy*dy)
@@ -518,10 +538,9 @@ export function renderer(){
       const tone=face.tone,now=performance.now()
       if(!tone.match)lastSample=-Infinity
       if(tone.match&&now-lastSample>=160){
-        face.skin??=sample(face.image,face.points)
+        skin=neural?(sample(face.image,face.points)??skin):(face.skin??=sample(face.image,face.points))
         const camera=sample(frame,live)
-        if(camera&&face.skin){
-          const skin=face.skin
+        if(camera&&skin){
           const clamp=(x,max)=>Math.min(max,Math.max(-max,x))
           const targets=camera.center.map((value,i)=>clamp(value-skin.center[i],.35))
           // Regularize ratios so a nearly flat or gray patch cannot amplify noise.
@@ -536,15 +555,21 @@ export function renderer(){
       const strength=tone.match
       gl.uniform1f(lightStrength,strength)
       if(strength){
-        const lw=Math.round(144*frame.width/frame.height)
-        if(light.width!==lw||light.height!==144){light.width=lw;light.height=144}
-        lightCtx.drawImage(frame,0,0,lw,144)
+        const lh=neural?384:144,lw=neural?384:Math.round(lh*frame.width/frame.height)
+        if(light.width!==lw||light.height!==lh){light.width=lw;light.height=lh}
+        if(neural){
+          // Same alignment as the generated crop, sampled at 3x resolution.
+          lightCtx.resetTransform()
+          lightCtx.clearRect(0,0,lw,lh)
+          lightCtx.setTransform(...face.transform.map(x=>x*3))
+          lightCtx.drawImage(frame,0,0)
+        }else lightCtx.drawImage(frame,0,0,lw,lh)
         gl.activeTexture(gl.TEXTURE2)
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,light)
         gl.generateMipmap(gl.TEXTURE_2D)
         gl.activeTexture(gl.TEXTURE0)
       }
-      gl.uniform3fv(uniforms.center,face.skin?.center??[0,0,0])
+      gl.uniform3fv(uniforms.center,skin?.center??[0,0,0])
       gl.uniform3f(uniforms.correction,offset[0]*strength,offset[1]*strength,offset[2]*strength)
       gl.uniform3f(uniforms.adaptive,offset[3]*strength,offset[4]*strength,offset[5]*strength)
       const b=tone.brightness*.3,w=tone.warmth*.16,t=tone.tint*.1
@@ -555,7 +580,7 @@ export function renderer(){
         gl.viewport(0,0,canvas.width,canvas.height)
       }
       target(points(live,3))
-      const mask=expressionMask(live,canvas.width,canvas.height)
+      const mask=expressionMask(live,canvas.width,canvas.height,neural)
       const triangles=profile(face.points,live,mask,canvas.height/canvas.width)
       gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,triangles)
       setMask(mask)

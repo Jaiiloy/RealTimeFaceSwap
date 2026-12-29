@@ -190,6 +190,21 @@ async function check(browser){
      }
      const contour=[contourError(0),contourError(1)]
      contourFace.image.close()
+     // A fresh generated image must not reset exposure history. Simulate a
+     // sudden white balance jump, then change portraits to force a reset.
+     const flat=document.createElement('canvas')
+     flat.width=flat.height=128
+     const paint=flat.getContext('2d')
+     paint.fillStyle='#888';paint.fillRect(0,0,128,128)
+     const neuralSample=(portrait,value)=>{
+       liveCtx.fillStyle=value
+       liveCtx.fillRect(0,0,512,512)
+       const generated={portrait,image:flat,points:p,shape:0,transform:[.25,0,0,.25,0,0],tone:{...face.tone,match:1}}
+       g.drawImage(camera,0,0)
+       mesh.draw(g,generated,p,1,0,camera)
+       return g.getImageData(cx,cy,1,1).data[0]
+     }
+     const exposure=[neuralSample(face,'#888'),neuralSample(face,'#ccc'),neuralSample({},'#ccc')]
      mesh.close();dummy.image.close();cutout.close()
      let jaw=0,background=0,disabled=0,eye=0
      for(let y=0;y<512;y++)for(let x=0;x<512;x++){
@@ -209,11 +224,14 @@ async function check(browser){
      const mask=()=>Array.from(expressionMask(p,512,512))
      p[13].y=p[14].y;p[13].x=p[14].x
      const rest=mask()
+     const neuralRest=Array.from(expressionMask(p,512,512,true))
      p[159]={...p[145]}
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {bridge,stripe,contour,profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     const moving=expressionMask(p,512,512,true)
+     const natural=neuralRest[0]>rest[0]&&moving[0]<neuralRest[0]&&[159,145,13,14].every(i=>moving[i]===0)
+     return {exposure,natural,bridge,stripe,contour,profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
@@ -225,6 +243,8 @@ async function check(browser){
    assert(stats.features.every(count=>count>50))
    assert(stats.stripe[0]>50&&stats.stripe[1]<stats.stripe[0]*.25)
    assert(stats.bridge[0]>50&&stats.bridge[1]<stats.bridge[0]*.2)
+   assert(stats.natural)
+   assert(stats.exposure[1]>stats.exposure[0]&&stats.exposure[1]<stats.exposure[2]-15)
    assert(stats.contour[0]>30&&stats.contour[1]>stats.contour[0]*.5)
    assert(stats.profileShifts.every((n,i)=>i<2?n< -2:n>2))
    assert(stats.chinShifts.every((n,i)=>i<2?n< -1:n>1))
