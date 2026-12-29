@@ -71,8 +71,8 @@ The Windows address `127.0.0.1` points to the device you're using. On your phone
 
 | Control | Effect |
 | --- | --- |
-| Head shape | Transfers forehead, cheek, jaw and chin proportions. At 0% your outline stays unchanged. The effect fades on sharp turns. |
-| Auto match | Samples both cheeks and gradually matches color, contrast and uneven lighting. Set it to 0% for manual control. |
+| Head shape | Starts at 100%. Matches the photo's outline, eye width, nose width and length, mouth width and lip thickness. Your live eyes and mouth still move. At 0% your proportions stay unchanged. The effect fades on sharp turns. |
+| Auto match | Samples both cheeks and uses a low-resolution copy of the live frame to match local skin color and shading while retaining portrait detail. Set it to 0% for manual control. |
 | Brightness, warmth and tint | Adjust lightness and color casts. Use the jaw and neck as a reference. |
 | Saturation, contrast and detail | Adjust color intensity, shadows and sharpening. Lower detail if textures look harsh. |
 

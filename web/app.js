@@ -148,7 +148,7 @@ $('clear').onclick=()=>{
   for(const face of faces)face.image.close()
   faces.length=0;selected=null;swap(false)
   $('count').textContent='0 / 8';$('uploadText').textContent='Add photo'
-  showShape(80)
+  showShape(100)
   displayTone(Object.assign(initialTone,defaults))
   session?.mesh?.close();if(session)session.mesh=null
   $('gallery').replaceChildren();$('clear').disabled=true;$('consent').checked=false

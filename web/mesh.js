@@ -85,10 +85,10 @@ export function expressionMask(p,w,h){
   const openings=[ratio(159,145,33,133),ratio(386,374,362,263)]
   openings.forEach((gap,i)=>{
     const blink=limit((.27-gap)/.19)
-    fade(eyes[i],[0,.4-.38*blink,.9-.4*blink])
+    fade(eyes[i],[0,.64-.62*blink,.96-.46*blink])
   })
   const speaking=limit(ratio(13,14,61,291)/.23)
-  fade(lips,[.25*(1-speaking),.66-.29*speaking,.97-.13*speaking])
+  fade(lips,[.62-.37*speaking,.88-.24*speaking,.99-.08*speaking])
   return expression
 }
 
@@ -143,7 +143,10 @@ export function proportions(p,w,h){
   const scale=Math.max(1,distance(33,263))
   const rise=(a,b)=>Math.hypot((p[a].x-p[b].x)*w,(p[a].y-p[b].y)*h)
   return [distance(103,332),distance(234,454),distance(172,397),distance(150,379),
-          rise(10,168),Math.max(1,rise(168,152)-.8*gap)].map(x=>x/scale)
+          rise(10,168),Math.max(1,rise(168,152)-.8*gap),
+          (distance(33,133)+distance(362,263))/2,
+          distance(98,327),distance(168,2),distance(61,291),
+          rise(0,13)+rise(14,17)].map(x=>x/scale)
 }
 
 // Warp the completed composite, including the actual silhouette. Moving only
@@ -162,6 +165,12 @@ function headPass(gl,compile){
     uniform vec3 extent;
     uniform vec4 widths;
     uniform vec2 heights;
+    uniform vec4 eyeCenters,lowerCenters,features;
+    uniform float lipHeight;
+    vec2 feature(vec2 point,vec2 anchor,vec2 radius,vec2 change){
+      vec2 d=point-anchor;
+      return d*change*(1.-smoothstep(.45,1.,length(d/radius)));
+    }
     out vec4 pixel;
     void main(){
       vec2 size=vec2(textureSize(composite,0));
@@ -179,12 +188,18 @@ function headPass(gl,compile){
       float sides=smoothstep(.38,.97,x+max(0.,y-.36)*.73);
       float vertical=y<0.?heights.x*smoothstep(.32,.98,-y):heights.y*smoothstep(.54,1.,y);
       vec2 shift=local*vec2(width*sides,vertical)*falloff;
+      // Warp both layers together so the eye openings and moving lips stay aligned.
+      vec2 eyes=extent.x*vec2(.41,.29);
+      shift+=feature(local,eyeCenters.xy,eyes,vec2(features.x,features.x*.75));
+      shift+=feature(local,eyeCenters.zw,eyes,vec2(features.x,features.x*.75));
+      shift+=feature(local,lowerCenters.xy,extent.x*vec2(.42,.51),features.yz)*smoothstep(.10,.26,y);
+      shift+=feature(local,lowerCenters.zw,extent.x*vec2(.67,.32),vec2(features.w,lipHeight));
       pixel=texture(composite,(pos-basis*shift)/size);
     }`,pass)
   gl.linkProgram(pass)
   if(!gl.getProgramParameter(pass,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pass))
   const loc=name=>gl.getUniformLocation(pass,name)
-  const uniforms=Object.fromEntries(['origin','rightAxis','extent','widths','heights','composite'].map(k=>[k,loc(k)]))
+  const uniforms=Object.fromEntries(['origin','rightAxis','extent','widths','heights','composite','eyeCenters','lowerCenters','features','lipHeight'].map(k=>[k,loc(k)]))
   const texture=gl.createTexture()
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_2D,texture)
@@ -192,7 +207,8 @@ function headPass(gl,compile){
   for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
   gl.activeTexture(gl.TEXTURE0)
   let previous=null,last=0
-  const filtered=new Float32Array(6)
+  const bounds=[.17,.17,.19,.19,.13,.13,.17,.22,.17,.16,.18]
+  const filtered=new Float32Array(bounds.length)
   return (ctx,face,p,strength,now)=>{
     if(!strength)return
     const {width:w,height:h}=ctx.canvas
@@ -216,8 +232,8 @@ function headPass(gl,compile){
     const ease=face===previous?1-Math.exp(-(now-last)/320):1
     previous=face;last=now
     const effect=confidence*strength
-    for(let i=0;i<6;i++){
-      const bound=i>=4?.115:.16
+    for(let i=0;i<filtered.length;i++){
+      const bound=bounds[i]
       const target=Math.max(-bound,Math.min(bound,1-live[i]/Math.max(.01,face.proportions[i])))
       filtered[i]+=(target-filtered[i])*ease
     }
@@ -238,6 +254,14 @@ function headPass(gl,compile){
     gl.uniform3f(uniforms.extent,half,top,bottom)
     gl.uniform4f(uniforms.widths,...filtered.subarray(0,4).map(v=>v*effect))
     gl.uniform2f(uniforms.heights,filtered[4]*effect,filtered[5]*effect)
+    const anchor=(a,b)=>{
+      const u=(p[a].x+p[b].x)*w*.5-x,v=(p[a].y+p[b].y)*h*.5-y
+      return [u*rx+v*ry,v*rx-u*ry]
+    }
+    gl.uniform4f(uniforms.eyeCenters,...anchor(33,133),...anchor(362,263))
+    gl.uniform4f(uniforms.lowerCenters,...anchor(168,2),...anchor(13,14))
+    gl.uniform4f(uniforms.features,...filtered.subarray(6,10).map(v=>v*effect))
+    gl.uniform1f(uniforms.lipHeight,filtered[10]*effect)
     gl.disable(gl.DEPTH_TEST)
     gl.enable(gl.SCISSOR_TEST)
     gl.scissor(left,h-upper-height,width,height)
@@ -266,17 +290,19 @@ export function renderer(){
     in vec2 uv;
     in float mask,edge;
     uniform float softness;
-    out vec2 v;
+    out vec2 v,screenUV;
     out float a;
     void main(){
       gl_Position=vec4(pos.x*2.-1.,1.-pos.y*2.,pos.z,1.);
-      v=uv;a=mask*(1.-.65*edge*softness);
+      v=uv;screenUV=pos.xy;a=mask*(1.-.65*edge*softness);
     }`)
   shader(gl.FRAGMENT_SHADER,`#version 300 es
     precision highp float;
-    in vec2 v;
+    in vec2 v,screenUV;
     in float a;
     uniform sampler2D face;
+    uniform sampler2D lighting;
+    uniform float skinMatch,blurLevel;
     uniform float detail;
     uniform vec3 correction,manual,center,adaptive;
     uniform vec4 cheekAxis;
@@ -298,7 +324,18 @@ export function renderer(){
       float dy=dot(diff,vec3(.2126,.7152,.0722));
       float side=clamp(dot(v-cheekAxis.xy,cheekAxis.zw),-1.,1.);
       vec3 adjust=correction+dy*adaptive.x+(diff-dy)*adaptive.y+side*adaptive.z;
-      c+=(adjust+manual)*smoothstep(0.,.18,luma)*(1.-smoothstep(.82,1.,luma));
+      float mid=smoothstep(0.,.18,luma)*(1.-smoothstep(.82,1.,luma));
+      c+=adjust*mid;
+      if(skinMatch>0.){
+        // Match broad camera lighting while retaining fine source details.
+        vec4 base=textureLod(face,v,blurLevel);
+        vec3 source=base.rgb/max(base.a,.001);
+        vec3 camera=textureLod(lighting,screenUV,1.5).rgb;
+        vec3 residual=camera-(source+adjust*mid);
+        float skin=1.-smoothstep(.16,.38,length(source-center));
+        c+=clamp(residual,vec3(-.16),vec3(.16))*skinMatch*skin*mid*base.a*.78;
+      }
+      c+=manual*mid;
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
       c=(c-.5)*contrast+.5;
       float alpha=smoothstep(0.,1.,a)*photo.a;
@@ -328,6 +365,16 @@ export function renderer(){
   const detail=gl.getUniformLocation(program,'detail')
   const uniforms=Object.fromEntries(['correction','manual','contrast','saturation','softness','center','adaptive','cheekAxis'].map(k=>[k,gl.getUniformLocation(program,k)]))
   const sample=skinSampler()
+  const light=document.createElement('canvas')
+  const lightCtx=light.getContext('2d',{alpha:false})
+  const lightStrength=gl.getUniformLocation(program,'skinMatch')
+  const blur=gl.getUniformLocation(program,'blurLevel')
+  gl.activeTexture(gl.TEXTURE2)
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+  gl.uniform1i(gl.getUniformLocation(program,'lighting'),2)
+  gl.activeTexture(gl.TEXTURE0)
   let lastSample=-Infinity,offset=new Float32Array(6)
   const coords=new Float32Array(468*3)
   function points(list,stride){
@@ -347,6 +394,7 @@ export function renderer(){
         source(points(face.points,2))
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,face.image)
         gl.generateMipmap(gl.TEXTURE_2D)
+        gl.uniform1f(blur,Math.max(0,Math.log2(Math.abs(face.points[454].x-face.points[234].x)*face.image.width/13)))
         current=face
         lastSample=-Infinity;offset.fill(0)
         // Project texture coordinates along the cheek line so shading follows rotation.
@@ -373,6 +421,16 @@ export function renderer(){
         }
       }
       const strength=tone.match
+      gl.uniform1f(lightStrength,face.skin?strength:0)
+      if(strength&&face.skin){
+        const lw=Math.round(72*frame.width/frame.height)
+        if(light.width!==lw||light.height!==72){light.width=lw;light.height=72}
+        lightCtx.drawImage(frame,0,0,lw,72)
+        gl.activeTexture(gl.TEXTURE2)
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,light)
+        gl.generateMipmap(gl.TEXTURE_2D)
+        gl.activeTexture(gl.TEXTURE0)
+      }
       gl.uniform3fv(uniforms.center,face.skin?.center??[0,0,0])
       gl.uniform3f(uniforms.correction,offset[0]*strength,offset[1]*strength,offset[2]*strength)
       gl.uniform3f(uniforms.adaptive,offset[3]*strength,offset[4]*strength,offset[5]*strength)

@@ -106,6 +106,23 @@ async function check(browser){
      g.drawImage(pic,0,0,512,512)
      const base=g.getImageData(0,0,512,512),ref=base.data
      const off=renderShape(0),on=renderShape(1)
+     // Independently widen each source feature and verify the corresponding
+     // live pixels move even when the source texture itself is transparent.
+     const features=[]
+     for(const [a,b] of [[133,362],[98,327],[61,291]]){
+       const points=p.map(v=>({...v}))
+       const direction=a===133?-1:1
+       points[a].x-=.025*direction;points[b].x+=.025*direction
+       g.putImageData(base,0,0)
+       mesh.draw(g,{...dummy,points,proportions:null},p,1,0,c)
+       const pixels=g.getImageData(0,0,512,512).data
+       let moved=0
+       for(let y=-18;y<18;y++)for(let x=-18;x<18;x++){
+         const i=4*((Math.round(p[a].y*512)+y)*512+Math.round(p[a].x*512)+x)
+         if(Math.abs(pixels[i]-ref[i])>4)moved++
+       }
+       features.push(moved)
+     }
      mesh.close();dummy.image.close();cutout.close()
      let jaw=0,background=0,disabled=0,eye=0
      for(let y=0;y<512;y++)for(let x=0;x<512;x++){
@@ -129,7 +146,7 @@ async function check(browser){
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     return {features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
@@ -138,6 +155,7 @@ async function check(browser){
    await page.locator('#profiles').screenshot({path:__dirname+'/profiles.png'})
    await page.locator('#reshape').screenshot({path:__dirname+'/reshape.png'})
    assert(stats.jaw>1500&&stats.background===0&&stats.disabled===0&&stats.eye===0)
+   assert(stats.features.every(count=>count>50))
    assert(stats.turns.every(t=>t.coverage>100))
    for(const i of [0,4])assert(stats.turns[i].triangles<stats.turns[2].triangles)
    assert(stats.hair.filter(a=>a<50).length>=5)
@@ -210,7 +228,7 @@ async function check(browser){
    assert(await measure()>corrected)
    await adjust('shape',20)
    await page.click('#gallery button:first-child')
-   assert.equal(await page.inputValue('#shape'),'80')
+   assert.equal(await page.inputValue('#shape'),'100')
    assert.equal(await page.inputValue('#warmth'),'0')
    await page.click('#gallery button:nth-child(2)')
    assert.equal(await page.inputValue('#shape'),'20')
