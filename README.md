@@ -1,108 +1,151 @@
-# Facet · Local Face Swap Studio
+# Facet · Real-Time Face Swap Studio
 
-## Deploy on Vercel
+Turn a single portrait into a live face effect. Facet tracks one face in your camera feed, matches the photo to your lighting, and keeps your blinks and mouth movements visible. Save a picture, record a clip, or send the result to OBS and video calls.
 
-[Import this repository into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJaiiloy%2FReal-Time-Face-Swap) or select it in **Add New → Project**. Use the repository root and the **Other** preset. Leave overrides off. [vercel.json](vercel.json) specifies `python3 build.py` and the `dist` output folder. No API keys, database or Python server are needed at runtime.
+[Windows setup](#windows-setup) · [Android setup](#android-setup) · [Using Facet](#using-facet) · [OBS and video calls](#obs-and-video-calls) · [Troubleshooting](#troubleshooting)
 
-Open the HTTPS deployment in desktop Chrome or Edge, allow camera access, check consent, and paste a copied image with **Ctrl+V**. The browser downloads the app and model from the host. Camera frames and face photos stay in the browser. For OBS, click **Output window**, allow the popup and add **Window Capture → Studio Output** in OBS. Keep both windows open. The direct Browser Source URL and Windows GPU/RAM counters require the Windows installation below.
+![Facet showing the same frame before and after face swapping. The camera input is on the left and the rendered output is on the right.](docs/images/comparison.jpg)
 
-To test the static deployment locally, run `python build.py` then `python -m http.server 8793 --bind 127.0.0.1 --directory dist`. Open [the static preview](http://127.0.0.1:8793/). With the optional test driver installed, run `node tests/check.cjs --static` from a second terminal.
+*Actual Facet output from a synthetic camera feed. The original is on the left. The right side uses a different synthetic portrait as the source face.*
 
-## Start on Windows
+| Choose your setup | What you can do |
+| --- | --- |
+| **Windows desktop** | Run offline after setup, compare both previews, capture PNG and WebM files, use OBS Browser Source or send video directly to OBS Virtual Camera. |
+| **Android browser** | Open the HTTPS app, switch between front and rear cameras, compare previews, adjust the effect and save portrait or wide video. |
+| **Hosted desktop browser** | Use the studio without installing Python. Open a clean output window for OBS Window Capture. |
 
-1. Open this folder. On this computer setup has already run. For a fresh installation, install Python 3.13 with the Windows Python launcher and Chrome or Edge. Double-click **setup.bat**. No administrator account, Node.js, CUDA or OBS plugin installation is required.
-2. Double-click **start.bat**. Leave the server window open. Chrome or Edge opens [the studio](http://127.0.0.1:8765/). Use one studio tab. For a second view, use [OBS output](http://127.0.0.1:8765/obs).
-3. Confirm you have permission. Drop a photo into the library or copy an image and press **Ctrl+V** anywhere on the dashboard. Facet selects the new face automatically. Copy the image itself, not its URL. Use one clear, centered face with even lighting, open eyes and a relaxed mouth. JPG/JPEG, PNG and WebP are supported up to 10 MB and 32 megapixels. The library holds eight faces in this tab.
-4. Choose a camera, 720p and 30 FPS. Select **Start camera** and allow local camera access. The first start may show only Default camera. Stop and reopen the selector for device names after permission is granted.
-5. Selecting a thumbnail enables swapping immediately. Adjust blend and sharpening while live. The square icon expands the output. Press Esc to return. Stop to change camera, processor, size or frame rate.
-6. **Screenshot** downloads the output as PNG. **Record** saves a silent WebM when ended. Clips are buffered in memory and automatically finish at about 256 MB. End the recording before closing the tab. For audio or extended video use OBS.
-7. **Stop** releases capture and live inference resources. **Delete all** clears source photos and landmarks from the gallery. Downloads remain on disk. Close the tab and run **stop.bat** to shut down the local service. Closing the tab alone leaves the server running.
+> [!IMPORTANT]
+> Use only your own photos or photos you have permission to use. Tell viewers when you're using a face effect. **If tracking fails or swapping is disabled, the output shows your original camera.** Check the preview before sharing or going live.
 
-**Privacy during live use** — Your real camera appears if swapping is off, the library is empty, or tracking fails. Facet adds no text to the video. Check the dashboard tracking status before broadcasting. Any text already in the camera feed remains visible. This is a creative effect for consenting users. Do not use it to misrepresent identity or bypass verification.
+## Windows setup
 
-## Matching head shape
+You need **64-bit Python 3.13** with the Windows `py` launcher, Chrome or Edge with WebGL 2, and a webcam or DroidCam. [OBS Studio](https://obsproject.com/download) is optional for streaming and virtual camera output.
 
-**Head shape** in Swap controls starts at 80%. The photo's forehead, cheek, jaw and chin proportions guide the visible outline. Use a front-facing portrait with a relaxed expression. Set the slider to 0% for your own outline or 100% for the strongest transfer. Each thumbnail keeps its own adjustment while the tab is open. The effect follows head tilt and fades on sharp turns.
+1. [Download the project ZIP](https://github.com/Jaiiloy/Real-Time-Face-Swap/archive/refs/heads/main.zip) and extract it. Alternatively, clone the project with Git.
+2. Run **`setup.bat`** once while online. It creates a project-local Python environment, installs the pinned Windows packages and verifies the bundled model files.
+3. Run **`start.bat`**. Leave the terminal open. If the browser doesn't open, visit [http://127.0.0.1:8765](http://127.0.0.1:8765/).
+4. When finished, end any recording, select **Stop camera**, then run **`stop.bat`** to close the server.
 
-This adjusts the visible front of the head. It cannot recover an unseen profile or replace the hairstyle. Nearby hair, glasses and background lines can bend with the outline. Reduce the slider if this is noticeable. Zero also skips the extra rendering pass.
+<details>
+<summary>PowerShell installation with Git</summary>
 
-## Matching the photo to your camera
+```powershell
+git clone https://github.com/Jaiiloy/Real-Time-Face-Swap.git
+Set-Location Real-Time-Face-Swap
+.\setup.bat
+.\start.bat
+```
 
-The live camera supplies the eye openings, lash lines and mouth interior. Facet widens the blend around each eyelid independently during a blink and reveals more of your lips as your mouth opens. An unobstructed photo with relaxed lips and open eyes works best.
+To update an existing checkout, stop the server, run `git pull --ff-only`, repeat setup and restart. Refresh the browser with **Ctrl + F5**.
 
-On import, Google's [MediaPipe Hair Segmenter](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Hair) runs once on the photo. Its mask leaves the live image visible under detected hair, including bangs crossing the forehead. The library thumbnail still shows the original crop. Fine strands, beards and moustaches may remain. The model identifies head hair and cannot reconstruct skin hidden behind it. The [pinned model](https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/1/hair_segmenter.tflite) is bundled under Apache 2.0 and checked by setup.
+</details>
 
-**Auto match** starts at 100%. Facet samples both cheeks several times a second and adjusts brightness, color, saturation, contrast and the lighting difference between the two sides of the face. Changes are smoothed to reduce flicker. The sliders fine-tune the automatic result. Set Auto match to 0% for manual correction alone. The original camera and background keep their colors.
+## Android setup
 
-- Compare the jaw with the neck. Adjust **Brightness** first, then increase **Edge softness** if there is a visible outline.
-- Move **Warmth** left for cooler skin or right for warmer skin. Move **Tint** left for greener tones or right for more magenta.
-- Reduce **Saturation** if the face looks too colorful. Lower **Contrast** for harsh shadows or increase it if the face looks flat.
-- Each gallery photo remembers its own settings within this tab. **Reset** restores the selected photo's color controls. Obstructions and uneven light can affect matching, so use even lighting when possible.
+Use the hosted version in Chrome on Android. No APK or Python installation is needed on the phone.
 
-## Use the right preview as a webcam (Windows)
+1. If you already have a Facet deployment, open its **HTTPS URL** on your phone. Otherwise, [import the GitHub repository into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJaiiloy%2FReal-Time-Face-Swap). Use the repository root, choose **Other** and keep the build overrides off. After deploying, open the resulting HTTPS link.
+2. In **Faces**, confirm permission and tap **Add photo**. Pick a clear portrait from your gallery.
+3. Tap **Start camera** and allow camera access. The hosted phone layout starts at **480 × 600**, **24 FPS**, with a preference for the front camera. The circular arrows switch cameras on supported phones.
+4. Tap **Original** or **Face swap** to compare. Use **Adjust** for blending and head shape, **Color** for skin tone, or **Camera** for resolution, format and processing. Stop the camera before changing capture settings.
+5. Tap **Screenshot** to save a PNG or **Record** to start a silent clip. Finish recording before switching cameras or leaving the page.
 
-1. Install OBS Studio with its virtual camera driver. Run **setup.bat** once after upgrading. Use the Windows studio at http://127.0.0.1:8765/ for this feature.
-2. Choose your physical camera or DroidCam Video in Facet, start the camera, and check the right preview. Click **Start virtual camera** below it.
-3. In Google Meet open **Settings → Video → Camera** and select **OBS Virtual Camera**. In Zoom or Teams choose the same camera. In OBS Studio add a **Video Capture Device** source and select **OBS Virtual Camera**. Select the microphone separately.
-4. Keep Facet open and check your preview before joining. Apps using this camera can see the entire right output, including your real face when swapping is off or tracking fails. Click **Stop virtual camera** to stop sharing the output while keeping the preview running.
+The Windows address `127.0.0.1` points to the device you're using. On your phone it points to the phone itself. Use HTTPS for [browser camera access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). The hosted app does not register a system-wide Android webcam.
 
-Facet sends video directly to the installed driver. OBS Studio can remain closed. Only one app can send to this driver at a time. If you want to add OBS overlays or scenes before a call, stop Facet's virtual camera and use the Browser Source workflow below instead. To avoid feedback, never use OBS Virtual Camera as Facet's input.
+| Phone studio | Saved portrait output |
+| :---: | :---: |
+| <img src="docs/images/phone.jpg" alt="Facet mobile interface showing the camera switch, previews, photo picker and touch controls" width="260"> | <img src="docs/images/portrait.png" alt="Portrait PNG saved by Facet without dashboard controls" width="330"> |
 
-## OBS Studio
+*Captured in Chrome with a phone-sized touch viewport. The portrait on the right is the PNG saved by the app. Device performance varies.*
 
-1. With Facet running, create a scene. Under **Sources**, choose **+ → Browser**. Leave **Local file** off.
-2. Paste `http://127.0.0.1:8765/obs` using **Copy URL**. Leave Custom CSS empty. Match width and height to the selected output.
+## Using Facet
 
-| Setting | Width | Height |
-|---|---:|---:|
-| 480p | 854 | 480 |
-| 720p | 1280 | 720 |
-| 1080p | 1920 | 1080 |
+![Desktop studio with live previews, face library, swap controls, camera settings, skin tone and OBS output](docs/images/studio.jpg)
 
-3. Enable **Use custom frame rate** and match the studio FPS. Match OBS Settings → Video as appropriate. Fit to screen with Ctrl+F. Do not add the same physical camera separately in OBS.
-4. Start the studio camera. Allow a moment for **Output connected**. Keep the studio tab open and visible if possible. Check framing, FPS and mouth sync in a short recording. Add your microphone in OBS and adjust its sync offset in Advanced Audio Properties if needed.
-5. Use **Start Recording** for a file or configure Settings → Stream and choose **Start Streaming** to broadcast. Streaming sends your program to your selected provider. Facet itself stays local.
-6. For another app, select **Start Virtual Camera** in OBS, then choose **OBS Virtual Camera** in that app. Select your microphone separately. Stop Virtual Camera when finished. Avoid selecting it as Facet's input.
+1. **Add a face.** Confirm permission, then choose **Add photo**, drop an image or paste it with **Ctrl + V**. Use a front-facing portrait with one face, even lighting and a relaxed expression. JPG, JPEG, PNG and WebP are supported up to 10 MB and 32 megapixels.
+2. **Start the camera.** Select a video input, resolution and frame rate. If the device list is empty, allow camera access, stop capture, then choose the input. With DroidCam, connect your phone to its desktop client first.
+3. **Check tracking.** The selected photo enables swapping automatically. Look for **TRACKING** above the result. Choose another thumbnail to switch faces without restarting. The library holds eight photos per tab.
+4. **Tune the result.** Start with the default settings. If the jaw looks stretched, lower **Head shape**. If the outline is visible, increase **Edge softness**. Reduce **Face blend** to reveal more of your live features.
+5. **Save or share.** Screenshot saves only the processed image. Record saves a silent WebM on supported browsers. Clips are buffered in memory and stop near 256 MB. Use OBS for audio or longer sessions.
+6. **Clear your photos.** **Delete all** clears the library and cached face data. Reloading the tab also clears it. Files already saved to your device stay there.
 
-See the official [OBS Browser Source guide](https://obsproject.com/kb/browser-source) and [Virtual Camera guide](https://obsproject.com/kb/virtual-camera-guide).
+| Control | Effect |
+| --- | --- |
+| Head shape | Transfers forehead, cheek, jaw and chin proportions. At 0% your outline stays unchanged. The effect fades on sharp turns. |
+| Auto match | Samples both cheeks and gradually matches color, contrast and uneven lighting. Set it to 0% for manual control. |
+| Brightness, warmth and tint | Adjust lightness and color casts. Use the jaw and neck as a reference. |
+| Saturation, contrast and detail | Adjust color intensity, shadows and sharpening. Lower detail if textures look harsh. |
 
-## Facebook Live
+Head shape and skin tone settings follow the selected thumbnail. Facet uses landmark-based texture mapping. Extreme poses, glasses, fine hair and different expressions can still cause visible seams.
 
-Use one of these two routes. Before going live, check the audience, microphone and video preview. Tell viewers you're using a face effect. If tracking fails, the original camera image can appear on the broadcast.
+## OBS and video calls
 
-### Camera only
+### Use Facet as a Windows webcam
 
-1. Leave OBS Studio closed. In the Windows version of Facet, select your physical camera or DroidCam, enable the swap and click **Start virtual camera**. If the preview stutters, try 480p at 24 FPS with detail enhancement at 0%.
-2. Open [Facebook Live Producer](https://www.facebook.com/live/producer) and choose **Webcam** if available. Select **OBS Virtual Camera** and your microphone separately.
-3. Confirm the preview matches the right-hand panel in Facet before choosing **Go Live**. Keep Facet open. End the broadcast on Facebook before stopping the virtual camera.
+1. Install OBS Studio with its virtual camera driver. Keep OBS Studio's own virtual camera off.
+2. In the Windows studio, choose **16:9 Wide**, select your physical camera or DroidCam, start capture and check the swapped preview.
+3. Click **Start virtual camera**. Select **OBS Virtual Camera** in Google Meet under **Settings → Video → Camera**, or in the camera menu of Zoom, Teams or Discord. Select the microphone separately.
+4. Keep the studio tab open. Click **Stop virtual camera** to stop sending video while keeping your preview running.
 
-### OBS scenes, gameplay or overlays
+Only one sender can use the OBS driver at a time. Avoid selecting OBS Virtual Camera as Facet's own input.
 
-1. Leave both virtual camera buttons off. Follow the OBS Studio instructions above to add the Facet Browser Source and microphone to your scene.
-2. Choose **Streaming software** in Facebook Live Producer. In OBS, select Facebook Live under **Settings → Stream** and enter the stream key from Live Producer. Keep the key private. If CPU use is high, try [Intel Quick Sync H.264](https://obsproject.com/kb/hardware-encoding) if available.
-3. Click **Start Streaming** in OBS. Check the scene and audio in Live Producer, then choose **Go Live**. End the broadcast on Facebook and stop streaming in OBS when finished.
+### Use OBS scenes, recording or livestreaming
 
-## How it works and what to expect
+1. Leave Facet's virtual camera off. In OBS choose **Sources → + → Browser** and leave **Local file** off.
+2. Use **Copy URL** in Facet or paste `http://127.0.0.1:8765/obs`. Match the source size and custom frame rate to Facet. The output stays blank until the studio is sending frames.
+3. Add your microphone and check framing and audio sync. Use **Start Recording**, **Start Streaming**, or OBS's **Start Virtual Camera** to share the composed scene.
+4. For the hosted desktop app, open **Output window** and use OBS **Window Capture → Studio Output** instead of the local URL.
 
-Google MediaPipe Face Landmarker detects one live face. Facet caches the source image and landmark coordinates in memory. A worker tracks moving features and a WebGL 2 shader maps the source texture triangle by triangle onto the live geometry. The mask softens the edges and lets the live eyes and mouth interior show through. Enhancement uses an unsharp mask. This is landmark-based texture transfer. It does not synthesize new views, hair, teeth or skin lighting. Large turns, occlusions, glasses, different skin tones or expressions can reveal stretching and seams. There is no identity embedding or recognition database.
+| Resolution | 16:9 Wide | 4:5 Portrait |
+| --- | --- | --- |
+| 480p | 854 × 480 | 480 × 600 |
+| 720p | 1280 × 720 | 720 × 900 |
+| 1080p | 1920 × 1080 | 1080 × 1350 |
 
-Auto tries the MediaPipe GPU delegate and falls back to CPU if initialization or inference fails. CPU mode still uses WebGL 2 to draw the mesh. Windows and the browser choose the GPU. The test computer has Intel UHD and Arc A530M graphics, a Core i5-12450HX, about 16 GB RAM, Windows 11 and Python 3.13.5. Chrome selected UHD during testing. For more speed try 480p, 24 FPS, zero sharpening, CPU inference, or Windows Settings → System → Display → Graphics → Chrome/Edge → High performance, then restart the browser.
+For **Facebook Live**, open [Live Producer](https://www.facebook.com/live/producer). Choose **Webcam** with OBS Virtual Camera for direct output, or **Streaming software** for OBS scenes. Keep stream keys private and check the audience and preview before going live.
 
-FPS measures processed frames per second. Latency averages local processing time through canvas submission, excluding capture, display, encoding and OBS. GPU shows the busiest Windows GPU engine across processes where available. RAM is system memory load. A dash means no measurement. Output settings request camera dimensions and FPS. Actual input can differ. Frames are center-cropped to fit. The OBS relay holds only the latest JPEG and encodes only while a viewer is polling.
+## Troubleshooting
 
-## Local data and installation
+| Symptom | What to try |
+| --- | --- |
+| Black preview | Check the input name, camera permission, lens cover and DroidCam connection. Close competing camera apps and restart capture. |
+| Low FPS or phone heating up | Try 480p, 15 or 24 FPS, 0% detail and 0% head shape. Close unused output windows. Compare CPU and GPU inference. Both use WebGL 2 for rendering. |
+| Phone camera won't open | Use the HTTPS deployment in Chrome, allow camera permission, and try a different video input. Return to the tab and restart capture if Android paused it. |
+| No virtual camera button | Use the Windows local server, select Wide and run setup after updating. The hosted build offers window capture. |
+| Blank OBS source | Keep the studio open and running. Check the URL and refresh the OBS source. Use only one dashboard tab per local server. |
+| Photo rejected | Try one well-lit face without heavy occlusion. Copy the image itself if pasting. |
 
-The server binds to 127.0.0.1:8765. The browser loads all assets from this origin. Source files and landmarks stay in browser memory. Only output frames are relayed to the Python process on loopback for viewers. The URL has no password. Other local programs and users on this machine may view output while the studio runs. Do not expose or forward the port. No telemetry, cloud inference, firewall changes or background Windows service.
+## How it works and privacy
 
-Windows setup installs pinned NumPy, Pillow and pyvirtualcam wheels from PyPI into the virtual environment for virtual camera output. Internet access is needed for initial installation. If the bundled files are absent, prepare.py fetches the pinned [MediaPipe Tasks Vision 0.10.32 package](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32) and Google's [Face Landmarker float16 v1 bundle](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task). Setup verifies SHA-256 before extraction. See [Google's guide](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js), the [model card](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) and vendor/LICENSE for Apache 2.0 terms. Respect rights in any source photos.
+[MediaPipe Face Landmarker](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) tracks the face in a browser worker. [Hair Segmenter](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Hair) masks detected head hair once per photo. WebGL 2 renders the face mesh and blends the live eyes and mouth. The model files and MediaPipe runtime are verified by [prepare.py](prepare.py). See the [Apache 2.0 license](vendor/LICENSE).
 
-## Troubleshooting and tests
+The hosted build downloads the app and models, then processes photos and camera frames in your browser. Windows uses a loopback server for OBS and virtual camera output. Other programs on the same machine can access the local output URL. Keep the server private. Sending your video to a call or stream shares it with that service.
 
-- After updating an older installation, restart the server and reload the dashboard, then re-add your photos to apply the new hair mask.
-- With the test driver installed, run `node tests/check.cjs --expressions` to check hair transparency and cheek coverage on a synthetic photo and simulate blink and speech landmark changes.
+<details>
+<summary>Build and test the project</summary>
 
-- If startup fails, rerun setup.bat. A port conflict requires closing the other instance or freeing port 8765. Never turn off security software.
-- For a missing camera, check Windows Settings → Privacy & security → Camera, browser site permissions and the hardware shutter. Close other camera programs. Reconnect the device and restart capture.
-- For blank OBS, open the output link in Chrome, check the camera is running and refresh the Browser Source. After a server restart reload the studio tab. Keep the browser awake. A black page while stopped is expected.
-- If WebGL fails, enable browser graphics acceleration and restart the browser. Use the latest installed Intel graphics driver. Try CPU for inference failures.
-- Optional development test with Node 22, Chrome and the studio running: `npm ci --prefix tests --ignore-scripts` if the test driver is absent, then `node tests/check.cjs`. The test uses a [public-domain synthetic portrait](https://commons.wikimedia.org/wiki/File:This_Person_Does_Not_Exist_example.jpg), a color variant for pixel checks and an injected moving canvas track. It never opens the real camera. Tests cover validation, texture changes, CPU/GPU paths, forced fallback, local output dimensions, disconnect, track cleanup and downloads. They do not certify physical camera performance, speech/blink quality, OBS capture or long-session memory usage.
+[vercel.json](vercel.json) runs `python3 build.py` and publishes `dist`. To preview the static app locally, run the following commands from the repository root.
+
+```powershell
+python build.py
+python -m http.server 8793 --bind 127.0.0.1 --directory dist
+```
+
+Open [the static preview](http://127.0.0.1:8793/). With Chrome, Node.js 22 and both local servers running, use a second terminal for the optional tests.
+
+```powershell
+npm ci --prefix tests --ignore-scripts
+node tests/check.cjs
+node tests/check.cjs --static
+node tests/check.cjs --expressions
+node tests/check.cjs --tone
+node tests/mobile.cjs
+```
+
+These tests use a synthetic camera. The optional `node tests/virtual.cjs` sends a temporary test pattern to the installed Windows virtual camera. Close calls before running it.
+
+To regenerate the README images, download the original **Man 2** JPEG linked below to `tests/source.jpg` and run `node tests/mobile.cjs --docs` with both servers running. The script uses that image as a test camera and saves the rendered results to `docs/images`.
+
+</details>
+
+**Screenshot credits** · The camera fixture uses [Man 2 by Owlsmcgee](https://commons.wikimedia.org/wiki/File:Man_2.jpg). The uploaded face uses [This Person Does Not Exist example by Lallint](https://commons.wikimedia.org/wiki/File:This_Person_Does_Not_Exist_example.jpg). Both portraits are synthetic and listed as public domain on Wikimedia Commons.

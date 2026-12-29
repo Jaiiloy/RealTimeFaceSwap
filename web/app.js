@@ -5,12 +5,50 @@ const ctx=out.getContext('2d',{alpha:false}), frame=document.createElement('canv
 const input=frame.getContext('2d',{alpha:false})
 let selected,enabled=false,session,recorder,viewer=false,publishing=false,upload,online=false
 const faces=[]
+const phone=matchMedia('(max-width: 760px)')
+const views=document.querySelector('.views'),settings=document.querySelector('.settings')
+const hosted=document.documentElement.hasAttribute('data-hosted')
+let facing='user'
+if(phone.matches){
+  $('size').value='480';$('fps').value='24'
+  if(hosted)$('format').value='portrait'
+}
+function format(){
+  const portrait=$('format').value==='portrait'
+  views.dataset.format=$('format').value
+  views.style.setProperty('--aspect',portrait?'4/5':'16/9')
+  $('virtual').hidden=hosted||portrait
+}
+$('format').onchange=format
+format()
+function preview(mode){
+  views.dataset.view=mode
+  for(const el of document.querySelectorAll('button[data-preview]'))el.setAttribute('aria-pressed',el.dataset.preview===mode)
+  $('original').inert=phone.matches&&mode==='output'
+  $('result').inert=phone.matches&&mode==='input'
+}
+preview('output')
+phone.onchange=()=>preview(views.dataset.view)
+for(const el of document.querySelectorAll('button[data-preview]'))el.onclick=()=>preview(el.dataset.preview)
+const panels=document.querySelectorAll('button[data-panel]')
+for(const el of panels)el.onclick=()=>{
+  settings.dataset.panel=el.dataset.panel
+  for(const item of panels)item.setAttribute('aria-pressed',item===el)
+}
+function fill(el){
+  const min=Number(el.min||0),max=Number(el.max||100)
+  el.style.setProperty('--fill',100*(Number(el.value)-min)/(max-min)+'%')
+}
+for(const range of document.querySelectorAll('input[type=range]')){
+  fill(range);range.addEventListener('input',()=>fill(range))
+}
 const sliders=[...document.querySelectorAll('#colors input')]
 const defaults=Object.fromEntries(sliders.map(el=>[el.id,Number(el.defaultValue)/100]))
 function displayTone(settings){
   $('toneMode').textContent=settings.match?'Automatic · follows camera lighting':'Manual'
   for(const el of sliders){
     el.value=Math.round(settings[el.id]*100)
+    fill(el)
     el.previousElementSibling.value=el.min==='-100'?(el.value>0?'+':'')+el.value:el.value+'%'
   }
 }
@@ -22,11 +60,10 @@ for(const el of sliders)el.oninput=()=>{
 }
 $('resetTone').onclick=()=>displayTone(Object.assign(selected?.tone??initialTone,defaults))
 displayTone(initialTone)
-const hosted=document.documentElement.hasAttribute('data-hosted')
 let outputWindow
 if(hosted){
   $('virtual').hidden=true
-  document.querySelector('.local').textContent='●  On-device AI'
+  document.querySelector('.local').textContent='On-device AI'
   for(const id of ['gpu','ram'])$(id).parentElement.hidden=true
   const link=document.querySelector('a[href="/obs"]')
   link.href='/obs.html'
@@ -37,21 +74,26 @@ if(hosted){
     if(!outputWindow)message('Allow pop-ups to open the output window.')
   }
   const row=$('url').parentElement
-  row.previousElementSibling.textContent='OBS Window Capture'
+  $('outputs').querySelector('h2').textContent='OBS Window Capture'
   row.remove()
-  $('viewer').textContent='Open the output window above and select Studio Output in OBS Window Capture.'
+  $('viewer').textContent='On desktop, open the output window and select Studio Output in OBS Window Capture.'
 }
-function message(s=''){$('error').hidden=!s;$('error').textContent=s}
+function message(s=''){
+  $('error').hidden=!s;$('error').textContent=s
+  if(s&&phone.matches&&$('error').getBoundingClientRect().top<0)$('error').scrollIntoView({block:'start'})
+}
 function swap(on){
   enabled=on
   $('toggle').textContent=on?'Disable swap':'Enable swap'
   $('toggle').classList.toggle('active',on)
+  $('toggle').setAttribute('aria-pressed',String(on))
   $('toggle').disabled=!selected
 }
 $('toggle').onclick=()=>swap(!enabled)
 for(const id of ['sharp','blend'])$(id).oninput=()=>$(id).previousElementSibling.value=$(id).value+'%'
 function showShape(value){
   $('shape').value=value
+  fill($('shape'))
   $('shape').previousElementSibling.value=value+'%'
 }
 $('shape').oninput=()=>{
@@ -65,7 +107,9 @@ if(!hosted)$('copy').onclick=async()=>{
     setTimeout(()=>$('copy').textContent='Copy URL',1500)}
   catch{$('url').select();message('Press Ctrl+C to copy the selected URL.')}
 }
-$('full').onclick=()=>out.requestFullscreen().catch(()=>message('Fullscreen unavailable.'))
+$('full').onclick=async()=>{
+  try{await out.requestFullscreen()}catch{message('Fullscreen unavailable in this browser.')}
+}
 $('full').disabled=true
 
 function tracker(){
@@ -91,15 +135,19 @@ function tracker(){
 }
 function select(face){
   selected=face
+  $('count').textContent=faces.length+' / 8'
+  preview('output')
   showShape(Math.round(face.shape*100))
   displayTone(face.tone)
   for(const f of faces)f.button.setAttribute('aria-pressed',f===face)
   swap(true)
+  if(phone.matches&&session)views.scrollIntoView({block:'nearest'})
 }
 $('clear').onclick=()=>{
   upload?.close();upload=null
   for(const face of faces)face.image.close()
   faces.length=0;selected=null;swap(false)
+  $('count').textContent='0 / 8';$('uploadText').textContent='Add photo'
   showShape(80)
   displayTone(Object.assign(initialTone,defaults))
   session?.mesh?.close();if(session)session.mesh=null
@@ -115,6 +163,7 @@ async function add(files){
   if(files.length!==1||!file||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>10485760)
     return message('Choose one JPG, PNG or WebP file up to 10 MB.')
   const job=upload=tracker()
+  $('uploadText').textContent='Finding face…'
   $('drop').disabled=true;$('clear').disabled=false
   let image
   try{
@@ -148,7 +197,7 @@ async function add(files){
   }catch(e){if(upload===job)message('Photo rejected. '+e.message)}
   finally{
     image?.close();job.close()
-    if(upload===job){upload=null;$('drop').disabled=false;$('clear').disabled=!faces.length}
+    if(upload===job){upload=null;$('drop').disabled=false;$('clear').disabled=!faces.length;$('uploadText').textContent='Add photo'}
   }
 }
 $('drop').onclick=()=>$('consent').checked?$('file').click():message('Confirm permission before adding a face.')
@@ -170,7 +219,9 @@ async function cameras(){
     if(list.some(d=>d.deviceId===old))$('device').value=old
   }catch{message('Camera list unavailable. Check browser permissions.')}
 }
-cameras();navigator.mediaDevices.ondevicechange=cameras
+if(navigator.mediaDevices){
+  cameras();navigator.mediaDevices.ondevicechange=cameras
+}else message('Open Facet over HTTPS or localhost in Chrome to use the camera.')
 $('device').onchange=()=>localStorage.setItem('facetCamera',$('device').value)
 const sample=document.createElement('canvas')
 sample.width=24;sample.height=14
@@ -190,14 +241,19 @@ function checkSignal(s,t){
   }
 }
 function controls(busy,live=false){
+  views.classList.toggle('running',busy)
+  $('start').hidden=busy;$('stop').hidden=!busy
+  $('flip').disabled=(busy&&!live)||recorder?.state==='recording'||!!virtualToken
+  $('status').classList.toggle('live',live)
   $('virtual').disabled=!live||hosted||virtualBusy
-  for(const id of ['start','device','processor','fps','size'])$(id).disabled=busy
+  for(const id of ['start','device','processor','fps','size','format'])$(id).disabled=busy
   $('stop').disabled=!busy
   for(const id of ['shot','record','full'])$(id).disabled=!live
   $('status').textContent=live?'Live':busy?'Starting…':'Camera off'
 }
 let virtualToken='',virtualBusy=false
 function virtualState(token){
+  $('flip').disabled=!!token||recorder?.state==='recording'
   virtualToken=token
   $('virtual').textContent=token?'Stop virtual camera':'Start virtual camera'
   $('virtual').setAttribute('aria-pressed',String(Boolean(token)))
@@ -242,6 +298,7 @@ function publish(blob,token=''){
 }
 function stop(reason){
   const s=session
+  clearTimeout(s?.muteTimer)
   releaseVirtual()?.catch(()=>{})
   session=null
   if(recorder?.state==='recording')recorder.stop()
@@ -254,6 +311,7 @@ function stop(reason){
   controls(false)
   $('rate').textContent=$('delay').textContent='—'
   $('inputSize').textContent='CAMERA';$('tracking').textContent='STANDBY'
+  $('tracking').classList.remove('live')
   $('engine').textContent='Applies on camera start'
   if(s)publish(null).catch(()=>{})
   if(reason)message(reason)
@@ -266,24 +324,49 @@ async function init(s,device){
   s.device=device
   $('engine').textContent=device+' inference'+(device==='CPU'&&$('processor').value!=='CPU'?' · GPU unavailable':'')
 }
-$('start').onclick=async()=>{
+$('flip').onclick=async()=>{
+  if(virtualToken||recorder?.state==='recording')return
+  const track=session?.stream?.getVideoTracks()[0]
+  const current=track?.getSettings().facingMode||facing
+  facing=current==='user'?'environment':'user'
+  if(session)stop()
+  $('device').value=''
+  await startCamera(true)
+}
+$('start').onclick=()=>startCamera(false)
+async function startCamera(flipping){
+  if(session)return
+  if(!navigator.mediaDevices?.getUserMedia)return message('Camera access needs HTTPS or localhost. Open the secure site in Chrome.')
   message();controls(true)
   const s=session={fps:+$('fps').value,prev:-Infinity,count:0,time:performance.now()}
-  const h=+$('size').value,w=h===480?854:h*16/9
+  const size=+$('size').value,portrait=$('format').value==='portrait'
+  const h=portrait?size*5/4:size,w=portrait?size:size===480?854:size*16/9
   out.width=frame.width=w;out.height=frame.height=h
   try{
     const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
       deviceId:$('device').value?{exact:$('device').value}:undefined,
-      width:{ideal:w},height:{ideal:h},frameRate:{ideal:s.fps}}})
+      facingMode:flipping?{exact:facing}:!$('device').value&&phone.matches?{ideal:facing}:undefined,
+      width:{ideal:Math.max(w,h)},height:{ideal:Math.min(w,h)},frameRate:{ideal:s.fps}}})
     if(s!==session){stream.getTracks().forEach(t=>t.stop());return}
     s.stream=stream
     const track=stream.getVideoTracks()[0]
+    const info=track.getSettings()
+    facing=info.facingMode||facing
+    if(flipping&&info.deviceId)localStorage.setItem('facetCamera',info.deviceId)
     track.onended=()=>{if(s===session)stop('Camera disconnected. Reconnect and start again.')}
-    track.onmute=()=>{if(s===session)stop('Camera feed interrupted. Check the camera and restart.')}
+    // Android can briefly mute the camera when the system photo picker opens.
+    track.onmute=()=>{
+      if(s!==session)return
+      clearTimeout(s.muteTimer)
+      s.muteTimer=setTimeout(()=>{
+        if(s===session&&track.muted)stop('Camera paused. Return to Facet and restart the camera.')
+      },5000)
+    }
+    track.onunmute=()=>clearTimeout(s.muteTimer)
     video.srcObject=stream;await video.play()
     if(s!==session)return
     cameras()
-    s.name=track.label||'Camera'
+    s.name=track.label&&track.label.length<80?track.label:'Camera'
     $('inputSize').textContent=s.name+' · '+video.videoWidth+' × '+video.videoHeight
     try{await init(s,$('processor').value==='CPU'?'CPU':'GPU')}
     catch(e){if(s!==session||$('processor').value==='CPU')throw e;await init(s,'CPU')}
@@ -294,7 +377,9 @@ $('start').onclick=async()=>{
       s.reader=new MediaStreamTrackProcessor({track,maxBufferSize:1}).readable.getReader()
       pump(s)
     }else video.requestVideoFrameCallback(t=>processFrame(s,t))
-  }catch(e){if(s===session)stop('Could not start. '+e.message+' Check camera access and close other camera apps.')}
+  }catch(e){if(s===session)stop(flipping&&e.name==='OverconstrainedError'?
+    'Other camera unavailable. Choose a video input in Camera and start again.':
+    'Could not start. '+e.message+' Check camera access and close other camera apps.')}
 }
 async function pump(s){
   try{
@@ -314,13 +399,14 @@ async function processFrame(s,t,source=video){
   s.prev=Math.max(t-interval*.45,Math.min(t,s.prev+interval))
   const begin=performance.now(),w=out.width,h=out.height
   try{
-    const scale=Math.max(w/video.videoWidth,h/video.videoHeight)
-    const vw=video.videoWidth*scale,vh=video.videoHeight*scale
+    const iw=source.displayWidth||video.videoWidth,ih=source.displayHeight||video.videoHeight
+    const scale=Math.max(w/iw,h/ih)
+    const vw=iw*scale,vh=ih*scale
     input.drawImage(source,(w-vw)/2,(h-vh)/2,vw,vh)
     checkSignal(s,t)
     let live
     if(enabled&&selected){
-      const image=await createImageBitmap(frame,{resizeWidth:640,resizeHeight:360})
+      const image=await createImageBitmap(frame,{resizeWidth:w>h?640:384,resizeHeight:w>h?360:480})
       if(s!==session){image.close();return}
       try{live=(await s.worker.run({image})).faces[0]}
       catch(e){
@@ -338,6 +424,7 @@ async function processFrame(s,t,source=video){
       s.mesh.draw(ctx,selected,live,$('blend').value/100,$('sharp').value/100,frame)
     }
     $('tracking').textContent=active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
+    $('tracking').classList.toggle('live',!!active)
     if(out.hidden){out.hidden=false;controls(true,true)}
     if((hosted?outputWindow&&!outputWindow.closed:viewer||virtualToken)&&!publishing){
       publishing=true
@@ -393,9 +480,9 @@ $('record').onclick=()=>{
     r.onstop=()=>{
       stream.getTracks().forEach(t=>t.stop())
       if(chunks.length)save(new Blob(chunks,{type:'video/webm'}),'webm')
-      if(recorder===r){recorder=null;$('record').textContent='● Record'}
+      if(recorder===r){recorder=null;$('record').textContent='Record';$('record').classList.remove('recording');$('flip').disabled=!!virtualToken}
     }
-    r.start(1000);$('record').textContent='■ End recording'
+    r.start(1000);$('record').textContent='End recording';$('record').classList.add('recording');$('flip').disabled=true
   }catch(e){message('Cannot record. '+e.message)}
 }
 async function status(){
@@ -404,7 +491,7 @@ async function status(){
     viewer=info.viewer
     $('viewer').textContent=viewer?'Output connected':'Waiting for OBS'
     for(const id of ['ram','gpu'])$(id).textContent=info[id]==null?'—':info[id]+'%'
-    if(!online){online=true;message()}
+    if(!online){online=true;if($('error').textContent.startsWith('Local server offline'))message()}
   }catch{
     online=false;viewer=false
     stop('Local server offline. Run start.bat to reconnect.')
