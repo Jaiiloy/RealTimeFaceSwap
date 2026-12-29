@@ -140,6 +140,28 @@ async function check(browser){
        }
        features.push(moved)
      }
+     // Force a dark source stripe along one cheek, with the live skin unchanged.
+     const camera=document.createElement('canvas')
+     camera.width=camera.height=512
+     camera.getContext('2d').putImageData(base,0,0)
+     g.putImageData(base,0,0)
+     const cx=Math.round(p[280].x*512),cy=Math.round(p[280].y*512)
+     g.fillStyle='rgba(0,0,0,.9)';g.fillRect(cx-12,cy-32,24,64)
+     const striped={...face,image:await createImageBitmap(c),shape:0,tone:{...face.tone}}
+     const stripeError=match=>{
+       striped.tone.match=match
+       g.putImageData(base,0,0)
+       mesh.draw(g,striped,p,1,0,camera)
+       const result=g.getImageData(0,0,512,512).data
+       let sum=0
+       for(let y=cy-10;y<cy+10;y++)for(let x=cx-6;x<cx+6;x++){
+         const i=(y*512+x)*4
+         sum+=Math.abs(result[i]-ref[i])
+       }
+       return sum/240
+     }
+     const stripe=[stripeError(0),stripeError(1)]
+     striped.image.close()
      mesh.close();dummy.image.close();cutout.close()
      let jaw=0,background=0,disabled=0,eye=0
      for(let y=0;y<512;y++)for(let x=0;x<512;x++){
@@ -163,7 +185,7 @@ async function check(browser){
      const blink=mask()
      p[14].y+=.1
      const talk=mask()
-     return {profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
+     return {stripe,profileShifts,chinShifts,features,jaw,background,disabled,eye,turns,hair,cheeks,blink:blink.filter((v,i)=>v<rest[i]).length,
        mouth:talk.filter((v,i)=>v<blink[i]).length,
        live:[33,133,362,263,13,14].every(i=>talk[i]===0),
        nose:talk[1]}
@@ -173,6 +195,7 @@ async function check(browser){
    await page.locator('#reshape').screenshot({path:__dirname+'/reshape.png'})
    assert(stats.jaw>1500&&stats.background===0&&stats.disabled===0&&stats.eye===0)
    assert(stats.features.every(count=>count>50))
+   assert(stats.stripe[0]>50&&stats.stripe[1]<stats.stripe[0]*.25)
    assert(stats.profileShifts.every((n,i)=>i<2?n< -2:n>2))
    assert(stats.chinShifts.every((n,i)=>i<2?n< -1:n>1))
    assert(stats.turns.every(t=>t.coverage>100))

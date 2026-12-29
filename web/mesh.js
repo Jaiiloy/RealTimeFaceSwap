@@ -70,6 +70,15 @@ function rings(contour){
 }
 const eyes=[rings(F.FACE_LANDMARKS_RIGHT_EYE),rings(F.FACE_LANDMARKS_LEFT_EYE)]
 const lips=rings(F.FACE_LANDMARKS_LIPS)
+// Shadow rejection follows anatomy, so dark skin and dark features aren't
+// classified by an absolute brightness threshold.
+const skinZone=new Float32Array(468).fill(1)
+const brows=rings([...F.FACE_LANDMARKS_LEFT_EYEBROW,...F.FACE_LANDMARKS_RIGHT_EYEBROW])
+for(const zone of [...eyes,lips,brows]){
+  for(const i of zone[0])skinZone[i]=0
+  for(const i of zone[1])skinZone[i]=Math.min(skinZone[i],.28)
+}
+for(const i of [1,2,4,5,19,45,48,64,94,97,98,115,220,275,278,294,326,327,344,440])skinZone[i]=0
 const expression=new Float32Array(468)
 export function expressionMask(p,w,h){
   expression.set(weights)
@@ -334,18 +343,18 @@ export function renderer(){
   shader(gl.VERTEX_SHADER,`#version 300 es
     in vec3 pos;
     in vec2 uv;
-    in float mask,edge;
+    in float mask,edge,skinWeight;
     uniform float softness;
     out vec2 v,screenUV;
-    out float a;
+    out float a,zone;
     void main(){
       gl_Position=vec4(pos.x*2.-1.,1.-pos.y*2.,pos.z,1.);
-      v=uv;screenUV=pos.xy;a=mask*(1.-.65*edge*softness);
+      v=uv;screenUV=pos.xy;a=mask*(1.-.65*edge*softness);zone=skinWeight;
     }`)
   shader(gl.FRAGMENT_SHADER,`#version 300 es
     precision highp float;
     in vec2 v,screenUV;
-    in float a;
+    in float a,zone;
     uniform sampler2D face;
     uniform sampler2D lighting;
     uniform float skinMatch,blurLevel;
@@ -372,19 +381,28 @@ export function renderer(){
       vec3 adjust=correction+dy*adaptive.x+(diff-dy)*adaptive.y+side*adaptive.z;
       float mid=smoothstep(0.,.18,luma)*(1.-smoothstep(.82,1.,luma));
       c+=adjust*mid;
+      float keep=1.;
       if(skinMatch>0.){
         // Match broad camera lighting while retaining fine source details.
         vec4 base=textureLod(face,v,blurLevel);
         vec3 source=base.rgb/max(base.a,.001);
-        vec3 camera=textureLod(lighting,screenUV,1.5).rgb;
+        vec3 camera=textureLod(lighting,screenUV,2.5).rgb;
         vec3 residual=camera-(source+adjust*mid);
         float skin=1.-smoothstep(.16,.38,length(source-center));
         c+=clamp(residual,vec3(-.16),vec3(.16))*skinMatch*skin*mid*base.a*.78;
+        // A dark photo edge can fall outside the source skin-color range.
+        // Reveal the actual live skin instead of lifting black pixels to gray.
+        vec3 local=textureLod(lighting,screenUV,0.).rgb;
+        const vec3 Y=vec3(.2126,.7152,.0722);
+        float liveY=dot(local,Y);
+        float deficit=(liveY-dot(c,Y))/max(.18,liveY);
+        float mismatch=smoothstep(.08,.43,deficit)*smoothstep(.04,.82,zone)*skinMatch;
+        keep=1.-mismatch;
       }
       c+=manual*mid;
       c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,saturation);
       c=(c-.5)*contrast+.5;
-      float alpha=smoothstep(0.,1.,a)*photo.a;
+      float alpha=smoothstep(0.,1.,a)*photo.a*keep;
       color=vec4(clamp(c,0.,1.)*alpha,alpha);
     }`)
   gl.linkProgram(program)
@@ -402,6 +420,7 @@ export function renderer(){
   }
   const setMask=buffer('mask',1)
   buffer('edge',1)(border)
+  buffer('skinWeight',1)(skinZone)
   const target=buffer('pos',3),source=buffer('uv',2)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices.byteLength,gl.DYNAMIC_DRAW)
@@ -467,11 +486,11 @@ export function renderer(){
         }
       }
       const strength=tone.match
-      gl.uniform1f(lightStrength,face.skin?strength:0)
-      if(strength&&face.skin){
-        const lw=Math.round(72*frame.width/frame.height)
-        if(light.width!==lw||light.height!==72){light.width=lw;light.height=72}
-        lightCtx.drawImage(frame,0,0,lw,72)
+      gl.uniform1f(lightStrength,strength)
+      if(strength){
+        const lw=Math.round(144*frame.width/frame.height)
+        if(light.width!==lw||light.height!==144){light.width=lw;light.height=144}
+        lightCtx.drawImage(frame,0,0,lw,144)
         gl.activeTexture(gl.TEXTURE2)
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,light)
         gl.generateMipmap(gl.TEXTURE_2D)
