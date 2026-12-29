@@ -120,6 +120,11 @@ For **Facebook Live**, open [Live Producer](https://www.facebook.com/live/produc
 | Blank OBS source | Keep the studio open and running. Check the URL and refresh the OBS source. Use only one dashboard tab per local server. |
 | Photo rejected | Try one well-lit face without heavy occlusion. Copy the image itself if pasting. |
 
+## Contributors
+
+- [Jaiiloy](https://github.com/Jaiiloy) — Project creator and maintainer.
+- [ChatGPT](https://chatgpt.com/) by OpenAI — AI assistant for implementation, debugging, testing and documentation.
+
 ## Languages used
 
 | Language | What it does in Facet |
