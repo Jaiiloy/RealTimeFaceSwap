@@ -76,6 +76,7 @@ The Windows address `127.0.0.1` points to the device you're using. On your phone
 
 | Control | Effect |
 | --- | --- |
+| Switch duration | A newly added or selected face fades in over 2.5 seconds while the camera is live. Choose 0 for an instant switch or up to 5 seconds for a slower transition. |
 | Head shape | Starts at 100%. Adjusts the outline, eyes, nose and lips. During turns, the renderer uses estimated forehead, nose, lip, chin and jaw depth from the uploaded photo. A single front view cannot capture an exact side profile. At 0% your proportions stay unchanged. |
 | Auto match | Samples both cheeks and uses a low-resolution copy of the live frame to match local skin color and shading while retaining portrait detail. Set it to 0% for manual control. |
 | Brightness, warmth and tint | Adjust lightness and color casts. Use the jaw and neck as a reference. |

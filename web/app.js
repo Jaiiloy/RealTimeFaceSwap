@@ -83,6 +83,7 @@ function message(s=''){
   if(s&&phone.matches&&$('error').getBoundingClientRect().top<0)$('error').scrollIntoView({block:'start'})
 }
 function swap(on){
+  if(!on&&session)endFade(session)
   enabled=on
   $('toggle').textContent=on?'Disable swap':'Enable swap'
   $('toggle').classList.toggle('active',on)
@@ -91,6 +92,10 @@ function swap(on){
 }
 $('toggle').onclick=()=>swap(!enabled)
 for(const id of ['sharp','blend'])$(id).oninput=()=>$(id).previousElementSibling.value=$(id).value+'%'
+$('fade').oninput=()=>{
+  const seconds=Number($('fade').value)
+  $('fade').previousElementSibling.value=seconds?seconds.toFixed(1)+' s':'Instant'
+}
 function showShape(value){
   $('shape').value=value
   fill($('shape'))
@@ -132,6 +137,42 @@ function tracker(){
     },
     close(){worker.terminate();rejectPending?.('Cancelled')}
   }
+}
+function endFade(s){
+  s.fade?.mesh?.close()
+  s.fade=null
+  s.current=null
+}
+function drawSwap(s,live){
+  const now=performance.now(),duration=Number($('fade').value)*1000
+  const blend=$('blend').value/100,sharp=$('sharp').value/100
+  if(!duration&&s.fade)endFade(s)
+  // Finish the current mix before following a new selection. This bounds
+  // rendering to two faces even when thumbnails are tapped rapidly.
+  if(!s.fade&&s.current!==selected){
+    if(duration&&s.hasPreview){
+      const layer=document.createElement('canvas')
+      layer.width=out.width;layer.height=out.height
+      s.fade={from:s.current,mesh:s.mesh,ctx:layer.getContext('2d',{alpha:false}),start:now,duration}
+      s.mesh=null
+    }
+    s.current=selected
+  }
+  s.mesh??=renderer()
+  const f=s.fade
+  if(!f){
+    s.mesh.draw(ctx,s.current,live,blend,sharp,frame)
+    return
+  }
+  // Both layers use the same fresh camera frame and landmark result.
+  const t=Math.min(1,(now-f.start)/f.duration)
+  if(f.from&&t<1)f.mesh.draw(ctx,f.from,live,blend,sharp,frame)
+  f.ctx.drawImage(frame,0,0)
+  s.mesh.draw(f.ctx,s.current,live,blend,sharp,frame)
+  ctx.globalAlpha=t*t*(3-2*t)
+  ctx.drawImage(f.ctx.canvas,0,0)
+  ctx.globalAlpha=1
+  if(t===1){f.mesh?.close();s.fade=null}
 }
 function select(face){
   selected=face
@@ -298,6 +339,7 @@ function publish(blob,token=''){
 }
 function stop(reason){
   const s=session
+  if(s)endFade(s)
   clearTimeout(s?.muteTimer)
   releaseVirtual()?.catch(()=>{})
   session=null
@@ -419,10 +461,8 @@ async function processFrame(s,t,source=video){
     if(s!==session)return
     ctx.drawImage(frame,0,0)
     const active=live&&enabled&&selected
-    if(active){
-      s.mesh??=renderer()
-      s.mesh.draw(ctx,selected,live,$('blend').value/100,$('sharp').value/100,frame)
-    }
+    if(active)drawSwap(s,live)
+    s.hasPreview=true
     $('tracking').textContent=active?'TRACKING':enabled?'NO FACE':'SWAP OFF'
     $('tracking').classList.toggle('live',!!active)
     if(out.hidden){out.hidden=false;controls(true,true)}

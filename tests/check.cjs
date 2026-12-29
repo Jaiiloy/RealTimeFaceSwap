@@ -308,7 +308,44 @@ async function check(browser){
    const g=c.getContext('2d');g.filter='hue-rotate(115deg)';g.drawImage(pic,0,0)
    return c.toDataURL('image/webp').split(',')[1]
  })
- await page.setInputFiles('#file',{name:'hue.webp',mimeType:'image/webp',buffer:Buffer.from(red,'base64')});await page.waitForSelector('#gallery button:nth-child(2)')
+ const addSecond=async()=>{
+   await page.setInputFiles('#file',{name:'hue.webp',mimeType:'image/webp',buffer:Buffer.from(red,'base64')})
+   await page.waitForSelector('#gallery button:nth-child(2)')
+ }
+ if(process.argv.includes('--fade')){
+   page.setDefaultTimeout(30000)
+   await page.selectOption('#size',process.argv.includes('--480')?'480':'720')
+   await page.evaluate(()=>{window.still=true})
+   await click('start')
+   await page.waitForFunction(()=>document.querySelector('#tracking').textContent==='TRACKING')
+   const sample=()=>page.evaluate(()=>{
+     const canvas=document.querySelector('canvas')
+     const pixels=canvas.getContext('2d').getImageData(canvas.width/2-120,canvas.height/2-100,240,200).data
+     let total=0
+     for(let i=0;i<pixels.length;i+=4)total+=pixels[i+1]-pixels[i]
+     return total/48000
+   })
+   const first=await sample()
+   await click('record')
+   await addSecond()
+   await page.locator('#match').evaluate(el=>{el.value=0;el.dispatchEvent(new Event('input'))})
+   await page.waitForTimeout(950)
+   const middle=await sample()
+   await page.waitForTimeout(1900)
+   const last=await sample()
+   console.log('Fade samples',first,middle,last)
+   assert(first+5<middle&&middle+5<last)
+   assert.match(await text('record'),/End recording/)
+   const download=page.waitForEvent('download')
+   await click('record')
+   assert(fs.statSync(await (await download).path()).size>1000)
+   await page.click('#gallery button:first-child')
+   await page.waitForTimeout(3100)
+   assert(Math.abs(await sample()-first)<6)
+   await click('stop')
+   return
+ }
+ await addSecond()
  const obs=await page.context().newPage();await obs.goto(url+'/obs')
  await page.locator('#match').evaluate(el=>{el.value=0;el.dispatchEvent(new Event('input'))})
  await page.bringToFront()
@@ -327,7 +364,7 @@ async function check(browser){
      return count
    })
    const after=await green()
-   await page.click('#gallery button:first-child');await page.waitForTimeout(600)
+   await page.click('#gallery button:first-child');await page.waitForTimeout(3100)
    const before=await green()
    console.log('green samples',after,before)
    assert(after>before+100)
